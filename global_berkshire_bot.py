@@ -31,7 +31,7 @@ NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
 SEC_SUB_BASE   = "https://" + "data.sec.gov/submissions"
 SEC_ARCH_BASE  = "https://" + "www.sec.gov/Archives/edgar/data"
 
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/2.2 (pakjuny@naver.com)"}
+SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/2.3 (pakjuny@naver.com)", "Accept-Encoding": "gzip, deflate"}
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -169,26 +169,29 @@ def fetch_global_stock(ticker, meta):
     if meta["market"] == "US" and meta.get("cik"):
         cik_padded = str(meta["cik"]).zfill(10)
         try:
-            sec_data = session.get(f"{SEC_SUB_BASE}/CIK{cik_padded}.json", headers=SEC_HEADERS, timeout=15).json()
-            recent = sec_data.get("filings", {}).get("recent", {})
-            for fm, dt, acc, pdoc in zip(
-                (recent.get("form") or [])[:25],
-                (recent.get("filingDate") or [])[:25],
-                (recent.get("accessionNumber") or [])[:25],
-                (recent.get("primaryDocument") or [])[:25]
-            ):
-                if fm in ("10-K", "10-Q", "8-K", "SC 13D", "SC 13D/A", "SC 13G", "DEF 14A"):
-                    acc_clean = acc.replace("-", "")
-                    item = {
-                        "date": dt, "title": f"SEC Form {fm}", "doc_id": acc,
-                        "is_today": (dt == TODAY_DASH),
-                        "url": f"{SEC_ARCH_BASE}/{int(cik_padded)}/{acc_clean}/{pdoc}"
-                    }
-                    disclosures.append(item)
-                    if dt == TODAY_DASH:
-                        today_alerts.append(item)
+            time.sleep(0.35)
+            sec_resp = session.get(f"{SEC_SUB_BASE}/CIK{cik_padded}.json", headers=SEC_HEADERS, timeout=15)
+            if sec_resp.status_code == 200 and sec_resp.text.strip().startswith("{"):
+                sec_data = sec_resp.json()
+                recent = sec_data.get("filings", {}).get("recent", {})
+                for fm, dt, acc, pdoc in zip(
+                    (recent.get("form") or [])[:25],
+                    (recent.get("filingDate") or [])[:25],
+                    (recent.get("accessionNumber") or [])[:25],
+                    (recent.get("primaryDocument") or [])[:25]
+                ):
+                    if fm in ("10-K", "10-Q", "8-K", "SC 13D", "SC 13D/A", "SC 13G", "DEF 14A"):
+                        acc_clean = acc.replace("-", "")
+                        item = {
+                            "date": dt, "title": f"SEC Form {fm}", "doc_id": acc,
+                            "is_today": (dt == TODAY_DASH),
+                            "url": f"{SEC_ARCH_BASE}/{int(cik_padded)}/{acc_clean}/{pdoc}"
+                        }
+                        disclosures.append(item)
+                        if dt == TODAY_DASH:
+                            today_alerts.append(item)
         except Exception as e:
-            print(f"[경고] {meta['name']}({ticker}) SEC 조회 예외: {e}")
+            print(f"[안내] {meta['name']}({ticker}) SEC 폴백 전환: {e}")
 
     if not disclosures:
         try:
@@ -200,7 +203,7 @@ def fetch_global_stock(ticker, meta):
                 title = c.get("title", "")
                 canon = c.get("canonicalUrl")
                 link = canon.get("url", "") if isinstance(canon, dict) else c.get("link", "")
-                item = {"date": pub_dt, "title": title, "doc_id": "NEWS", "is_today": (pub_dt == TODAY_DASH), "url": link}
+                item = {"date": pub_dt, "title": title, "doc_id": "YF_NEWS", "is_today": (pub_dt == TODAY_DASH), "url": link}
                 disclosures.append(item)
                 if pub_dt == TODAY_DASH:
                     today_alerts.append(item)
@@ -257,8 +260,22 @@ def send_naver_email(subject, body_text):
     print(f"✅ [네이버 메일 발송 완료] 수신처: {RECEIVER_EMAIL}")
 
 # ==============================================================================
-# 6. 메인 실행 파이프라인
+# 6. 메인 실행 파이프라인 (최신 Gemini 모델 자동 폴백 탑재)
 # ==============================================================================
+def generate_report_with_fallback(client, prompt):
+    candidate_models = ["gemini-3.8-flash", "gemini-3.0-flash", "gemini-2.5-flash"]
+    last_err = None
+    for m_name in candidate_models:
+        try:
+            print(f"🤖 모델 호출 시도: {m_name}")
+            resp = client.models.generate_content(model=m_name, contents=prompt)
+            if resp and getattr(resp, "text", None):
+                return resp.text, m_name
+        except Exception as e:
+            print(f"⚠️ {m_name} 호출 실패 ({e}) -> 다음 모델로 전환")
+            last_err = e
+    raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
+
 def main():
     if not DART_API_KEY or not GEMINI_API_KEY:
         raise ValueError("GitHub Secrets에 DART_API_KEY와 GEMINI_API_KEY를 먼저 등록하세요.")
@@ -292,9 +309,8 @@ def main():
 3. **[해외(미국·일본·대만) 확장 종목 실시간 밸류에이션 & 4인 거장 코멘트]**: 실시간 PER, PBR, 배당률, ROE, SEC EDGAR 공시 근거 및 2030년 체제 전환 관점 의견.
 4. **[자기감사(Self-Audit) 출처 부록]**: 인용된 모든 공시·데이터의 `doc_id` 출처 및 N/A 항목 명시.
 """
-    resp = client.models.generate_content(model="gemini-2.5-pro", contents=prompt)
-    report_text = resp.text if (resp and getattr(resp, "text", None)) else "AI 리포트 생성 결과가 비어 있습니다."
-    final_report = f"# 📊 [12시간 정기 브리핑] AI 버크셔 한·미·일·대만 공시·포트폴리오 감사\n- **갱신 시각:** {NOW_KST}\n\n" + report_text
+    report_text, used_model = generate_report_with_fallback(client, prompt)
+    final_report = f"# 📊 [12시간 정기 브리핑] AI 버크셔 한·미·일·대만 공시·포트폴리오 감사\n- **갱신 시각:** {NOW_KST} (분석 모델: `{used_model}`)\n\n" + report_text
 
     print("☁️ [3/3] Google Docs 동기화 및 네이버 메일(pakjuny@naver.com) 발송 실행...")
     update_google_doc(GOOGLE_DOC_ID, final_report)
