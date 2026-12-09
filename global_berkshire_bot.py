@@ -5,6 +5,7 @@ import time
 import math
 import zipfile
 import smtplib
+import logging
 import requests
 import yfinance as yf
 import xml.etree.ElementTree as ET
@@ -31,7 +32,6 @@ GCP_SA_JSON    = os.environ.get("GCP_SA_JSON", "").strip()
 DART_API_BASE  = "https://opendart.fss.or.kr/api"
 DART_VIEW_BASE = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
 NAVER_M_BASE   = "https://m.stock.naver.com/api/stock"
-SEC_SUB_BASE   = "https://data.sec.gov/submissions"
 SEC_SEARCH_URL = "https://efts.sec.gov/LATEST/search-index"
 
 SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/3.0 (pakjuny@naver.com)"}
@@ -48,6 +48,8 @@ GEMINI_MODEL_CANDIDATES = [
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
 ]
+
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 # ==============================================================================
 # 2. 유니버스 정의: [축 1] 코어·관찰 8종목 & [축 2] 6개국 주요 5선(30종목)
@@ -406,7 +408,19 @@ def build_grouped_dividend_universe(watchlist, code_to_corp):
 
     def _fetch_kr_bundle(sc):
         rt = fetch_kr_realtime(sc)
-        yf_m = fetch_yf_metrics(sc, market="KR")
+        yf_m = fetch_yf_metrics(sc, market="KR") if rt.get("price") is None else {
+            "price": rt.get("price"),
+            "chg_1d_pct": rt.get("chg_pct"),
+            "ret_1m_pct": None,
+            "ret_6m_pct": None,
+            "per": rt.get("per"),
+            "fwd_per": None,
+            "pbr": rt.get("pbr"),
+            "roe_pct": None,
+            "div_yield_pct": rt.get("div_yield"),
+            "payout_pct": None,
+            "resolved_ticker": f"NAVER:{sc}",
+        }
         disc = fetch_dart_disclosures(code_to_corp.get(sc, ""), bgn_de=D30_STR, page_count=10)
         return sc, rt, yf_m, disc
 
@@ -597,7 +611,6 @@ def send_naver_email(subject, body_text):
 
 
 def generate_ai_report(prompt: str, api_key: str | None = None) -> str:
-    """최신 Gemini 모델 라우팅 + 404/429/503 폴백 + 최종 안전망"""
     resolved_key = (api_key or GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY", "")).strip()
     if not resolved_key:
         return "[경고] GEMINI_API_KEY가 설정되지 않아 AI 브리핑 본문을 생략하고 정량 데이터 원장만 발송합니다."
