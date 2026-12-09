@@ -1,4 +1,11 @@
-import os, io, re, json, time, math, zipfile, smtplib, requests
+import os
+import io
+import json
+import time
+import math
+import zipfile
+import smtplib
+import requests
 import yfinance as yf
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -7,6 +14,7 @@ from email.mime.multipart import MIMEMultipart
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from googleapiclient.discovery import build
 from google import genai
+from google.genai import types
 
 # ==============================================================================
 # 1. 환경 변수 및 API 설정 (GitHub Secrets 자동 연동)
@@ -35,6 +43,11 @@ D7_STR = (NOW_DT - timedelta(days=7)).strftime("%Y%m%d")
 D30_STR = (NOW_DT - timedelta(days=30)).strftime("%Y%m%d")
 D90_STR = (NOW_DT - timedelta(days=90)).strftime("%Y%m%d")
 TODAY_DASH = NOW_DT.strftime("%Y-%m-%d")
+
+GEMINI_MODEL_CANDIDATES = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+]
 
 # ==============================================================================
 # 2. 유니버스 정의: [축 1] 코어·관찰 8종목 & [축 2] 6개국 주요 5선(30종목)
@@ -94,13 +107,16 @@ RED_FLAG_WORDS = ("유상증자", "전환사채", "교환사채", "신주인수�
 
 session = requests.Session()
 
+
 def safe_round(val, digits=2):
     try:
-        if val is None: return None
+        if val is None:
+            return None
         f = float(val)
         return None if (math.isnan(f) or math.isinf(f)) else round(f, digits)
     except Exception:
         return None
+
 
 def load_dividend_watchlist():
     path = "dividend_growth_watchlist.json"
@@ -109,30 +125,39 @@ def load_dividend_watchlist():
             return json.load(f).get("stocks", [])
     return []
 
+
 # ==============================================================================
 # 3. 데이터 수집 모듈 (시세/밸류에이션 + OpenDART + SEC EDGAR)
 # ==============================================================================
 def get_corp_map():
-    res = session.get(f"{DART_API_BASE}/corpCode.xml", params={"crtfc_key": DART_API_KEY}, timeout=25)
-    with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
-        root = ET.fromstring(zf.read("CORPCODE.xml"))
     code_to_corp, corp_to_code, corp_to_name = {}, {}, {}
-    for x in root.findall("list"):
-        sc = (x.findtext("stock_code") or "").strip()
-        cc = (x.findtext("corp_code") or "").strip()
-        nm = (x.findtext("corp_name") or "").strip()
-        if len(sc) == 6 and cc:
-            code_to_corp[sc] = cc
-            corp_to_code[cc] = sc
-            corp_to_name[sc] = nm
+    if not DART_API_KEY:
+        return code_to_corp, corp_to_code, corp_to_name
+    try:
+        res = session.get(f"{DART_API_BASE}/corpCode.xml", params={"crtfc_key": DART_API_KEY}, timeout=25)
+        res.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
+            root = ET.fromstring(zf.read("CORPCODE.xml"))
+        for x in root.findall("list"):
+            sc = (x.findtext("stock_code") or "").strip()
+            cc = (x.findtext("corp_code") or "").strip()
+            nm = (x.findtext("corp_name") or "").strip()
+            if len(sc) == 6 and cc:
+                code_to_corp[sc] = cc
+                corp_to_code[cc] = sc
+                corp_to_name[sc] = nm
+    except Exception as e:
+        print(f"⚠️ [OpenDART 기업코드 로드 실패]: {e}")
     return code_to_corp, corp_to_code, corp_to_name
+
 
 def fetch_kr_realtime(code):
     out = {"price": None, "chg_pct": None, "per": None, "pbr": None, "div_yield": None, "mcap_eok": None}
     try:
         r1 = session.get(f"{NAVER_M_BASE}/{code}/basic", headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
         p_str = str(r1.get("closePrice", "")).replace(",", "")
-        if p_str.isdigit(): out["price"] = int(p_str)
+        if p_str.isdigit():
+            out["price"] = int(p_str)
         out["chg_pct"] = safe_round(r1.get("fluctuationsRatio"), 2)
     except Exception:
         pass
@@ -141,53 +166,95 @@ def fetch_kr_realtime(code):
         for item in (r2.get("totalInfos") or []):
             k = item.get("code", "")
             v = str(item.get("value", "")).replace(",", "").replace("배", "").replace("%", "").replace("원", "").replace("억", "").strip()
-            if k == "per": out["per"] = safe_round(v, 2)
-            elif k == "pbr": out["pbr"] = safe_round(v, 2)
-            elif k == "dividendYieldRatio": out["div_yield"] = safe_round(v, 2)
-            elif k == "marketValue": out["mcap_eok"] = v
+            if k == "per":
+                out["per"] = safe_round(v, 2)
+            elif k == "pbr":
+                out["pbr"] = safe_round(v, 2)
+            elif k == "dividendYieldRatio":
+                out["div_yield"] = safe_round(v, 2)
+            elif k == "marketValue":
+                out["mcap_eok"] = v
     except Exception:
         pass
     return out
 
-def fetch_yf_metrics(yf_ticker):
-    out = {"price": None, "chg_1d_pct": None, "ret_1m_pct": None, "ret_6m_pct": None,
-           "per": None, "fwd_per": None, "pbr": None, "roe_pct": None, "div_yield_pct": None, "payout_pct": None}
-    try:
-        tk = yf.Ticker(yf_ticker)
-        hist = tk.history(period="6mo", auto_adjust=True)
-        if not hist.empty and len(hist) >= 2:
-            c = hist["Close"]
-            out["price"] = safe_round(c.iloc[-1], 2)
-            out["chg_1d_pct"] = safe_round((c.iloc[-1] / c.iloc[-2] - 1) * 100, 2)
-            if len(c) >= 21:
-                out["ret_1m_pct"] = safe_round((c.iloc[-1] / c.iloc[-21] - 1) * 100, 2)
-            out["ret_6m_pct"] = safe_round((c.iloc[-1] / c.iloc[0] - 1) * 100, 2)
 
-        inf = tk.info or {}
-        if out["price"] is None:
-            out["price"] = safe_round(inf.get("currentPrice") or inf.get("regularMarketPrice"), 2)
-        out["per"] = safe_round(inf.get("trailingPE"), 2)
-        out["fwd_per"] = safe_round(inf.get("forwardPE"), 2)
-        out["pbr"] = safe_round(inf.get("priceToBook"), 2)
-        if inf.get("returnOnEquity") is not None:
-            out["roe_pct"] = safe_round(float(inf["returnOnEquity"]) * 100, 1)
-        if inf.get("payoutRatio") is not None:
-            out["payout_pct"] = safe_round(float(inf["payoutRatio"]) * 100, 1)
+def resolve_yf_candidates(yf_ticker: str, market: str = ""):
+    raw = str(yf_ticker).strip()
+    if market == "KR" and raw.isdigit() and len(raw) == 6:
+        return [f"{raw}.KS", f"{raw}.KQ"]
+    if raw.endswith(".KS"):
+        return [raw, raw[:-3] + ".KQ"]
+    if raw.endswith(".KQ"):
+        return [raw, raw[:-3] + ".KS"]
+    return [raw]
 
-        div_rate = inf.get("dividendRate")
-        raw_dy = inf.get("dividendYield")
-        if out["price"] and div_rate:
-            out["div_yield_pct"] = safe_round((float(div_rate) / float(out["price"])) * 100, 2)
-        elif raw_dy is not None:
-            f_dy = float(raw_dy)
-            out["div_yield_pct"] = safe_round(f_dy * 100, 2) if f_dy < 0.3 else safe_round(f_dy, 2)
-    except Exception:
-        pass
+
+def fetch_yf_metrics(yf_ticker: str, market: str = ""):
+    out = {
+        "price": None, "chg_1d_pct": None, "ret_1m_pct": None, "ret_6m_pct": None,
+        "per": None, "fwd_per": None, "pbr": None, "roe_pct": None,
+        "div_yield_pct": None, "payout_pct": None, "resolved_ticker": yf_ticker
+    }
+    for cand in resolve_yf_candidates(yf_ticker, market):
+        try:
+            tk = yf.Ticker(cand)
+            hist = tk.history(period="6mo", auto_adjust=True)
+            inf = {}
+            try:
+                inf = tk.info or {}
+            except Exception:
+                inf = {}
+
+            price = None
+            chg_1d = None
+            ret_1m = None
+            ret_6m = None
+
+            if hist is not None and not hist.empty and len(hist) >= 1:
+                c = hist["Close"].dropna()
+                if len(c) >= 1:
+                    price = safe_round(c.iloc[-1], 2)
+                    ret_6m = safe_round((c.iloc[-1] / c.iloc[0] - 1) * 100, 2)
+                if len(c) >= 2:
+                    chg_1d = safe_round((c.iloc[-1] / c.iloc[-2] - 1) * 100, 2)
+                if len(c) >= 21:
+                    ret_1m = safe_round((c.iloc[-1] / c.iloc[-21] - 1) * 100, 2)
+
+            if price is None:
+                price = safe_round(inf.get("currentPrice") or inf.get("regularMarketPrice") or inf.get("previousClose"), 2)
+
+            if price is not None:
+                out["resolved_ticker"] = cand
+                out["price"] = price
+                out["chg_1d_pct"] = chg_1d
+                out["ret_1m_pct"] = ret_1m
+                out["ret_6m_pct"] = ret_6m
+                out["per"] = safe_round(inf.get("trailingPE"), 2)
+                out["fwd_per"] = safe_round(inf.get("forwardPE"), 2)
+                out["pbr"] = safe_round(inf.get("priceToBook"), 2)
+                if inf.get("returnOnEquity") is not None:
+                    out["roe_pct"] = safe_round(float(inf["returnOnEquity"]) * 100, 1)
+                if inf.get("payoutRatio") is not None:
+                    out["payout_pct"] = safe_round(float(inf["payoutRatio"]) * 100, 1)
+
+                div_rate = inf.get("dividendRate")
+                raw_dy = inf.get("dividendYield")
+                if out["price"] and div_rate:
+                    out["div_yield_pct"] = safe_round((float(div_rate) / float(out["price"])) * 100, 2)
+                elif raw_dy is not None:
+                    f_dy = float(raw_dy)
+                    out["div_yield_pct"] = safe_round(f_dy * 100, 2) if f_dy < 0.3 else safe_round(f_dy, 2)
+                return out
+        except Exception:
+            continue
     return out
+
 
 def fetch_dart_disclosures(corp_code, bgn_de=D90_STR, page_count=20):
     items = []
-    if not corp_code: return items
+    if not corp_code or not DART_API_KEY:
+        return items
     try:
         dl = session.get(f"{DART_API_BASE}/list.json", params={
             "crtfc_key": DART_API_KEY, "corp_code": corp_code, "bgn_de": bgn_de, "end_de": TODAY_STR, "page_count": page_count
@@ -211,17 +278,21 @@ def fetch_dart_disclosures(corp_code, bgn_de=D90_STR, page_count=20):
         pass
     return items
 
+
 # ==============================================================================
 # 4. 한·미 전 시장 미보유 신규 레이더 (일간 / 주간 / 월간 포착)
 # ==============================================================================
 def scan_kr_new_radar(excluded_codes):
     radar_map = {}
+    if not DART_API_KEY:
+        return {"daily": [], "weekly": [], "monthly": []}
     for page in range(1, 7):
         try:
             res = session.get(f"{DART_API_BASE}/list.json", params={
                 "crtfc_key": DART_API_KEY, "bgn_de": D30_STR, "end_de": TODAY_STR, "page_no": page, "page_count": 100
             }, timeout=15).json()
-            if res.get("status") != "000": break
+            if res.get("status") != "000":
+                break
             for d in (res.get("list") or []):
                 sc = (d.get("stock_code") or "").strip()
                 if len(sc) != 6 or sc in excluded_codes:
@@ -249,7 +320,7 @@ def scan_kr_new_radar(excluded_codes):
             break
 
     all_hits = list(radar_map.values())
-    daily_top  = sorted([x for x in all_hits if x["daily_cnt"] > 0], key=lambda x: x["score"], reverse=True)[:5]
+    daily_top = sorted([x for x in all_hits if x["daily_cnt"] > 0], key=lambda x: x["score"], reverse=True)[:5]
     weekly_top = sorted([x for x in all_hits if x["weekly_cnt"] > 0 or x["daily_cnt"] > 0], key=lambda x: x["score"], reverse=True)[:5]
     monthly_top = sorted(all_hits, key=lambda x: (x["monthly_cnt"], x["score"]), reverse=True)[:5]
 
@@ -262,6 +333,7 @@ def scan_kr_new_radar(excluded_codes):
             item["metrics"] = seen_enrich[sc]
             item["events"] = item["events"][:4]
     return {"daily": daily_top, "weekly": weekly_top, "monthly": monthly_top}
+
 
 def scan_us_new_radar(excluded_tickers):
     us_hits = {}
@@ -280,7 +352,8 @@ def scan_us_new_radar(excluded_tickers):
             for h in (r.get("hits", {}).get("hits") or [])[:35]:
                 src = h.get("_source", {})
                 tickers = src.get("tickers") or []
-                if not tickers: continue
+                if not tickers:
+                    continue
                 tkr = str(tickers[0]).upper().strip()
                 if not tkr or tkr in excluded_tickers or "." in tkr:
                     continue
@@ -314,10 +387,11 @@ def scan_us_new_radar(excluded_tickers):
         for item in grp:
             tkr = item["ticker"]
             if tkr not in enriched:
-                enriched[tkr] = fetch_yf_metrics(tkr)
+                enriched[tkr] = fetch_yf_metrics(tkr, market="US")
             item["metrics"] = enriched[tkr]
             item["events"] = item["events"][:3]
     return {"daily": daily_us, "weekly": weekly_us, "monthly": monthly_us}
+
 
 # ==============================================================================
 # 5. 배당성장주 우선주 -> 보통주 통합 분류 및 배당 우위 가산점 산출 엔진
@@ -325,38 +399,37 @@ def scan_us_new_radar(excluded_tickers):
 def build_grouped_dividend_universe(watchlist, code_to_corp):
     parent_kr_codes = set()
     for item in watchlist:
-        if item["market"] == "KR":
+        if item.get("market") == "KR":
             parent_kr_codes.add(item.get("parent_ticker", item["ticker"]))
 
     kr_metrics_cache = {}
+
     def _fetch_kr_bundle(sc):
         rt = fetch_kr_realtime(sc)
-        yf_m = fetch_yf_metrics(f"{sc}.KS")
-        if yf_m["price"] is None:
-            yf_m = fetch_yf_metrics(f"{sc}.KQ")
+        yf_m = fetch_yf_metrics(sc, market="KR")
         disc = fetch_dart_disclosures(code_to_corp.get(sc, ""), bgn_de=D30_STR, page_count=10)
         return sc, rt, yf_m, disc
 
-    all_kr_codes = set(item["ticker"] for item in watchlist if item["market"] == "KR") | parent_kr_codes
+    all_kr_codes = set(item["ticker"] for item in watchlist if item.get("market") == "KR") | parent_kr_codes
     with ThreadPoolExecutor(max_workers=8) as ex:
         for sc, rt, yf_m, disc in ex.map(_fetch_kr_bundle, all_kr_codes):
             kr_metrics_cache[sc] = {"rt": rt, "yf": yf_m, "disc": disc}
 
-    us_cn_items = [item for item in watchlist if item["market"] != "KR"]
+    us_cn_items = [item for item in watchlist if item.get("market") != "KR"]
     global_metrics_cache = {}
     with ThreadPoolExecutor(max_workers=8) as ex:
-        futs = {ex.submit(fetch_yf_metrics, it["ticker"]): it["ticker"] for it in us_cn_items}
+        futs = {ex.submit(fetch_yf_metrics, it["ticker"], it.get("market", "")): it["ticker"] for it in us_cn_items}
         for fut in as_completed(futs):
             tkr = futs[fut]
             global_metrics_cache[tkr] = fut.result()
 
     grouped = {}
     for item in watchlist:
-        mkt = item["market"]
+        mkt = item.get("market", "")
         tkr = item["ticker"]
         p_tkr = item.get("parent_ticker", tkr)
         p_name = item.get("parent_name", item["name"])
-        is_pref = item.get("is_preferred", False)
+        is_pref = bool(item.get("is_preferred", False))
 
         grp = grouped.setdefault(p_tkr, {
             "parent_ticker": p_tkr,
@@ -397,8 +470,10 @@ def build_grouped_dividend_universe(watchlist, code_to_corp):
                 discount_pct = safe_round((1 - price / c_price) * 100, 1) if (price and c_price) else None
                 dy_spread = safe_round(dy - c_dy, 2) if (dy is not None and c_dy is not None) else None
                 bonus_pts = 0.0
-                if dy_spread and dy_spread > 0: bonus_pts += dy_spread * 3.0
-                if discount_pct and discount_pct > 0: bonus_pts += discount_pct * 0.1
+                if dy_spread and dy_spread > 0:
+                    bonus_pts += dy_spread * 3.0
+                if discount_pct and discount_pct > 0:
+                    bonus_pts += discount_pct * 0.1
                 bonus_pts = min(10.0, round(bonus_pts, 1))
 
                 grp["preferred_variants"].append({
@@ -445,28 +520,35 @@ def build_grouped_dividend_universe(watchlist, code_to_corp):
     scored_groups.sort(key=lambda x: x["final_score"], reverse=True)
     return scored_groups
 
+
 # ==============================================================================
 # 6. 6개국 주요 5선 (개별 30종목) 전수 분석 데이터 수집
 # ==============================================================================
 def collect_benchmarks_30(code_to_corp):
     def _worker(b):
-        ym = fetch_yf_metrics(b["ticker"])
+        ym = fetch_yf_metrics(b["ticker"], market=b["country"])
         disc = []
         if b["country"] == "KR":
             rt = fetch_kr_realtime(b["code"])
-            if rt.get("price"): ym["price"] = rt["price"]
-            if rt.get("chg_pct") is not None: ym["chg_1d_pct"] = rt["chg_pct"]
-            if rt.get("per"): ym["per"] = rt["per"]
-            if rt.get("pbr"): ym["pbr"] = rt["pbr"]
-            if rt.get("div_yield"): ym["div_yield_pct"] = rt["div_yield"]
+            if rt.get("price"):
+                ym["price"] = rt["price"]
+            if rt.get("chg_pct") is not None:
+                ym["chg_1d_pct"] = rt["chg_pct"]
+            if rt.get("per"):
+                ym["per"] = rt["per"]
+            if rt.get("pbr"):
+                ym["pbr"] = rt["pbr"]
+            if rt.get("div_yield"):
+                ym["div_yield_pct"] = rt["div_yield"]
             disc = fetch_dart_disclosures(code_to_corp.get(b["code"], ""), bgn_de=D30_STR, page_count=5)[:3]
         return {**b, "metrics": ym, "recent_disclosures": disc}
 
     with ThreadPoolExecutor(max_workers=10) as ex:
         return list(ex.map(_worker, GLOBAL_BENCHMARKS_30))
 
+
 # ==============================================================================
-# 7. Google Docs 동기화 및 네이버 메일 발송
+# 7. Google Docs 동기화 · 네이버 메일 발송 · Gemini 브리핑 생성
 # ==============================================================================
 def update_google_doc(doc_id, text):
     if not doc_id:
@@ -495,6 +577,7 @@ def update_google_doc(doc_id, text):
     except Exception as e:
         print(f"⚠️ [Google Docs 오류]: {e}")
 
+
 def send_naver_email(subject, body_text):
     if not NAVER_APP_PASS:
         print("ℹ️ NAVER_APP_PASS 미입력 — 메일 발송 생략")
@@ -512,23 +595,50 @@ def send_naver_email(subject, body_text):
     except Exception as e:
         print(f"❌ [네이버 메일 실패]: {e}")
 
-def generate_ai_report(prompt):
-    client = genai.Client(api_key=GEMINI_API_KEY)
-    models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
+
+def generate_ai_report(prompt: str, api_key: str | None = None) -> str:
+    """최신 Gemini 모델 라우팅 + 404/429/503 폴백 + 최종 안전망"""
+    resolved_key = (api_key or GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY", "")).strip()
+    if not resolved_key:
+        return "[경고] GEMINI_API_KEY가 설정되지 않아 AI 브리핑 본문을 생략하고 정량 데이터 원장만 발송합니다."
+
+    client = genai.Client(api_key=resolved_key)
     last_err = None
-    for m in models:
-        try:
-            resp = client.models.generate_content(model=m, contents=prompt)
-            if resp and getattr(resp, "text", None):
-                return resp.text
-        except Exception as e:
-            last_err = e
-            print(f"⚠️ [{m}] 호출 실패({e}) -> 다음 모델 시도")
-            time.sleep(1.5)
-    raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
+
+    for model_name in GEMINI_MODEL_CANDIDATES:
+        for attempt in range(1, 3):
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.2,
+                    ),
+                )
+                text = getattr(resp, "text", None)
+                if text and text.strip():
+                    print(f"✅ [Gemini 브리핑 생성 완료] 사용 모델: {model_name}")
+                    return text.strip()
+            except Exception as e:
+                last_err = e
+                err_msg = str(e)
+                print(f"⚠️ [{model_name}] 시도 {attempt} 실패: {err_msg}")
+                if "404" in err_msg:
+                    break
+                if any(code in err_msg for code in ("429", "500", "503", "RESOURCE_EXHAUSTED", "UNAVAILABLE")):
+                    time.sleep(1.5 * attempt)
+                    continue
+                time.sleep(1.0)
+
+    return (
+        "[주의] 모든 Gemini 모델 호출이 일시 실패하여 자동 폴백 리포트를 생성했습니다.\n"
+        f"- 마지막 오류: {last_err}\n"
+        "- 수집된 실시간 시세/공시/배당성장주 원장 데이터는 정상 수집되었으므로 다음 실행에서 AI 요약을 재시도하세요."
+    )
+
 
 # ==============================================================================
-# 8. 통합 원클릭/무인 파이프라인 메인 실행부 (1~6단계 일괄 자동 수행)
+# 8. 통합 원클릭/무인 파이프라인 메인 실행부 (1~5단계 일괄 자동 수행)
 # ==============================================================================
 def main():
     if not DART_API_KEY or not GEMINI_API_KEY:
@@ -562,11 +672,11 @@ def main():
 
     excluded_kr = set(CORE_AND_WATCHLIST.keys()) | {b["code"] for b in GLOBAL_BENCHMARKS_30 if b["country"] == "KR"}
     for w in watchlist:
-        if w["market"] == "KR":
+        if w.get("market") == "KR":
             excluded_kr.add(w["ticker"])
             excluded_kr.add(w.get("parent_ticker", w["ticker"]))
     excluded_us = {b["ticker"].upper() for b in GLOBAL_BENCHMARKS_30 if b["country"] == "US"} | {
-        w["ticker"].upper() for w in watchlist if w["market"] == "US"
+        w["ticker"].upper() for w in watchlist if w.get("market") == "US"
     }
 
     kr_radar = scan_kr_new_radar(excluded_kr)
@@ -615,6 +725,7 @@ def main():
     update_google_doc(GOOGLE_DOC_ID, full_report)
     send_naver_email(f"[AI 버크셔 통합브리핑] {NOW_DT.strftime('%m/%d %H:%M')} ({session_tag})", full_report)
     print("✅ 전체 파이프라인 완료!")
+
 
 if __name__ == "__main__":
     main()
