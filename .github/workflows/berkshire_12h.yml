@@ -1,0 +1,23 @@
+name: AI Berkshire 12-Hour Naver Mail Audit
+
+on:
+  schedule:
+    # 매일 08:30 KST (23:30 UTC) 및 20:30 KST (11:30 UTC) — 12시간 간격 자동 실행
+    - cron: '30 23,11 * * *'
+  workflow_dispatch:
+
+jobs:
+  run-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests yfinance google-genai google-api-python-client google-auth
+      - env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NAVER_EMAIL: "pakjuny@naver.com"
+          NAVER_APP_PASS: ${{ secrets.NAVER_APP_PASS }}
+        run: python global_berkshire_bot.py
