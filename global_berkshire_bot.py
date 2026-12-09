@@ -1,321 +1,742 @@
-import os, io, re, json, time, math, zipfile, smtplib, requests
-import yfinance as yf
-import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from googleapiclient.discovery import build
-from google import genai
 
-# ==============================================================================
-# 1. 환경변수 및 사용자 설정 (GitHub Secrets에서 자동 로드)
-# ==============================================================================
-DART_API_KEY   = os.environ.get("DART_API_KEY", "").strip()
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-GOOGLE_DOC_ID  = os.environ.get("GOOGLE_DOC_ID", "").strip()
+dividend_growth_watchlist.json
 
-# 네이버 메일 발송 설정 (pakjuny@naver.com 전용)
-NAVER_EMAIL    = os.environ.get("NAVER_EMAIL", "pakjuny@naver.com").strip()
-NAVER_APP_PASS = os.environ.get("NAVER_APP_PASS", "").strip()
-RECEIVER_EMAIL = "pakjuny@naver.com"
-
-# 무인 서버(GitHub Actions)용 구글 서비스 계정 JSON (미설정 시 Google Docs 단계 자동 생략)
-GCP_SA_JSON    = os.environ.get("GCP_SA_JSON", "").strip()
-
-# ==============================================================================
-# 2. API 엔드포인트 및 시간 설정 (복사·붙여넣기 줄바꿈 방지 분리 표기)
-# ==============================================================================
-DART_API_BASE  = "https://" + "opendart.fss.or.kr/api"
-DART_VIEW_BASE = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
-NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
-SEC_SUB_BASE   = "https://" + "data.sec.gov/submissions"
-SEC_ARCH_BASE  = "https://" + "www.sec.gov/Archives/edgar/data"
-
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/2.3 (pakjuny@naver.com)", "Accept-Encoding": "gzip, deflate"}
-KST = timezone(timedelta(hours=9))
-NOW_DT = datetime.now(KST)
-NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
-TODAY_STR = NOW_DT.strftime("%Y%m%d")
-BGN_STR = (NOW_DT - timedelta(days=90)).strftime("%Y%m%d")
-TODAY_DASH = NOW_DT.strftime("%Y-%m-%d")
-
-# ==============================================================================
-# 3. 한·미·일·대만 통합 추적 유니버스 (절대금액 배제 · 상대비중/트랙 기준)
-# ==============================================================================
-GLOBAL_UNIVERSE = {
-    # [한국 코어 보유군: 합계 100.0%]
-    "016590": {"name": "신대양제지", "market": "KR", "role": "코어 보유 (현행 28.8% | 목표 25~29%)", "track": "공개매수/소각잠재"},
-    "111710": {"name": "남화산업",   "market": "KR", "role": "코어 1순위 (현행 29.7% | 목표 24~30%)", "track": "고배당+소액상폐"},
-    "028100": {"name": "동아지질",   "market": "KR", "role": "코어 2순위 (현행 23.7% | 목표 21~24%)", "track": "PEF회수+소각실행"},
-    "007700": {"name": "F&F홀딩스",  "market": "KR", "role": "코어 3순위 (현행 17.8% | 목표 18~20%)", "track": "매도청구+배당성장"},
-
-    # [한국 신규 관찰군: 목표 밴드 각 0~5%]
-    "078000": {"name": "텔코웨어",   "market": "KR", "role": "신규 관찰 (목표 밴드 0~5%)", "track": "배당성장+자사주상폐"},
-    "051370": {"name": "KJ정밀",     "market": "KR", "role": "신규 관찰 (목표 밴드 0~5%)", "track": "자산가치+배당성장"},
-    "015360": {"name": "INVENI",     "market": "KR", "role": "신규 관찰 (목표 밴드 0~5%)", "track": "지주밸류업+배당성장"},
-    "036530": {"name": "SNT홀딩스",  "market": "KR", "role": "신규 관찰 (목표 밴드 0~5%)", "track": "고배당성장+자사주소각"},
-
-    # [글로벌(미국·일본·대만) 확장 컨설팅군]
-    "BRK-B":   {"name": "버크셔 해서웨이 B", "market": "US", "role": "글로벌 관찰 (목표 0~10%)", "track": "자본배분+현금창출", "cik": "0001067983"},
-    "KO":      {"name": "코카콜라",          "market": "US", "role": "글로벌 관찰 (목표 0~5%)",  "track": "배당왕+해자",      "cik": "0000021344"},
-    "8058.T":  {"name": "미쓰비시상사",      "market": "JP", "role": "일본 관찰 (목표 0~5%)",    "track": "버핏일본+주주환원"},
-    "2330.TW": {"name": "TSMC",              "market": "TW", "role": "대만 관찰 (목표 0~5%)",    "track": "독점해자+배당성장"},
+100%
+{
+  "last_updated": "2026-12",
+  "total_tickers": 81,
+  "unique_parent_groups": 79,
+  "preferred_grouping_rule": "우선주는 모회사 보통주(parent_ticker/parent_name) 기준으로 통합 분류하되, 보통주 대비 우선주의 배당수익률 스프레드(%) 및 할인율을 산출하여 배당 점수에 우위 가산점(최대 +10점)을 반영",
+  "stocks": [
+    {
+      "ticker": "0762.HK",
+      "name": "China Unicom",
+      "market": "CN",
+      "sector": "통신",
+      "is_preferred": false,
+      "parent_ticker": "0762.HK",
+      "parent_name": "China Unicom"
+    },
+    {
+      "ticker": "1044.HK",
+      "name": "HengAn",
+      "market": "CN",
+      "sector": "위생용품",
+      "is_preferred": false,
+      "parent_ticker": "1044.HK",
+      "parent_name": "HengAn"
+    },
+    {
+      "ticker": "1919.HK",
+      "name": "COSCO Shipping",
+      "market": "CN",
+      "sector": "해운",
+      "is_preferred": false,
+      "parent_ticker": "1919.HK",
+      "parent_name": "COSCO Shipping"
+    },
+    {
+      "ticker": "0857.HK",
+      "name": "PetroChina",
+      "market": "CN",
+      "sector": "석유·가스",
+      "is_preferred": false,
+      "parent_ticker": "0857.HK",
+      "parent_name": "PetroChina"
+    },
+    {
+      "ticker": "0135.HK",
+      "name": "Kunlun Energy",
+      "market": "CN",
+      "sector": "LNG 유틸리티",
+      "is_preferred": false,
+      "parent_ticker": "0135.HK",
+      "parent_name": "Kunlun Energy"
+    },
+    {
+      "ticker": "3988.HK",
+      "name": "Bank of China",
+      "market": "CN",
+      "sector": "은행",
+      "is_preferred": false,
+      "parent_ticker": "3988.HK",
+      "parent_name": "Bank of China"
+    },
+    {
+      "ticker": "GIS",
+      "name": "General Mills (GIS)",
+      "market": "US",
+      "sector": "식품 북미중심",
+      "is_preferred": false,
+      "parent_ticker": "GIS",
+      "parent_name": "General Mills"
+    },
+    {
+      "ticker": "KHC",
+      "name": "Kraft Heinz (KHC)",
+      "market": "US",
+      "sector": "소스·식품 글로벌",
+      "is_preferred": false,
+      "parent_ticker": "KHC",
+      "parent_name": "Kraft Heinz"
+    },
+    {
+      "ticker": "VZ",
+      "name": "Verizon (VZ)",
+      "market": "US",
+      "sector": "통신 미국중심",
+      "is_preferred": false,
+      "parent_ticker": "VZ",
+      "parent_name": "Verizon"
+    },
+    {
+      "ticker": "UPS",
+      "name": "UPS",
+      "market": "US",
+      "sector": "물류 글로벌",
+      "is_preferred": false,
+      "parent_ticker": "UPS",
+      "parent_name": "UPS"
+    },
+    {
+      "ticker": "EIX",
+      "name": "Edison International (EIX)",
+      "market": "US",
+      "sector": "캘리포니아 전력",
+      "is_preferred": false,
+      "parent_ticker": "EIX",
+      "parent_name": "Edison International"
+    },
+    {
+      "ticker": "PFE",
+      "name": "Pfizer (PFE)",
+      "market": "US",
+      "sector": "제약바이오 글로벌",
+      "is_preferred": false,
+      "parent_ticker": "PFE",
+      "parent_name": "Pfizer"
+    },
+    {
+      "ticker": "MO",
+      "name": "Altria (MO)",
+      "market": "US",
+      "sector": "담배 글로벌",
+      "is_preferred": false,
+      "parent_ticker": "MO",
+      "parent_name": "Altria"
+    },
+    {
+      "ticker": "AMCR",
+      "name": "Amcor (AMCR)",
+      "market": "US",
+      "sector": "포장",
+      "is_preferred": false,
+      "parent_ticker": "AMCR",
+      "parent_name": "Amcor"
+    },
+    {
+      "ticker": "CLX",
+      "name": "Clorox (CLX)",
+      "market": "US",
+      "sector": "생활·위생용품",
+      "is_preferred": false,
+      "parent_ticker": "CLX",
+      "parent_name": "Clorox"
+    },
+    {
+      "ticker": "KMB",
+      "name": "Kimberly-Clark (KMB)",
+      "market": "US",
+      "sector": "생활용품 미국중심",
+      "is_preferred": false,
+      "parent_ticker": "KMB",
+      "parent_name": "Kimberly-Clark"
+    },
+    {
+      "ticker": "PRU",
+      "name": "Prudential Financial (PRU)",
+      "market": "US",
+      "sector": "보험·자산운용",
+      "is_preferred": false,
+      "parent_ticker": "PRU",
+      "parent_name": "Prudential Financial"
+    },
+    {
+      "ticker": "PEP",
+      "name": "PepsiCo (PEP)",
+      "market": "US",
+      "sector": "음료·스낵",
+      "is_preferred": false,
+      "parent_ticker": "PEP",
+      "parent_name": "PepsiCo"
+    },
+    {
+      "ticker": "HON",
+      "name": "Honeywell (HON)",
+      "market": "US",
+      "sector": "산업·빌딩자동화",
+      "is_preferred": false,
+      "parent_ticker": "HON",
+      "parent_name": "Honeywell"
+    },
+    {
+      "ticker": "NKE",
+      "name": "Nike (NKE)",
+      "market": "US",
+      "sector": "신발·의류 글로벌",
+      "is_preferred": false,
+      "parent_ticker": "NKE",
+      "parent_name": "Nike"
+    },
+    {
+      "ticker": "HPQ",
+      "name": "HP Inc. (HPQ)",
+      "market": "US",
+      "sector": "서버·PC·프린터",
+      "is_preferred": false,
+      "parent_ticker": "HPQ",
+      "parent_name": "HP Inc."
+    },
+    {
+      "ticker": "PAYX",
+      "name": "Paychex (PAYX)",
+      "market": "US",
+      "sector": "중소기업 HR서비스",
+      "is_preferred": false,
+      "parent_ticker": "PAYX",
+      "parent_name": "Paychex"
+    },
+    {
+      "ticker": "BMY",
+      "name": "Bristol-Myers Squibb (BMY)",
+      "market": "US",
+      "sector": "제약바이오 글로벌",
+      "is_preferred": false,
+      "parent_ticker": "BMY",
+      "parent_name": "Bristol-Myers Squibb"
+    },
+    {
+      "ticker": "BBY",
+      "name": "Best Buy (BBY)",
+      "market": "US",
+      "sector": "북미 전자제품 판매",
+      "is_preferred": false,
+      "parent_ticker": "BBY",
+      "parent_name": "Best Buy"
+    },
+    {
+      "ticker": "461300",
+      "name": "아이스크림미디어",
+      "market": "KR",
+      "sector": "초등교육",
+      "is_preferred": false,
+      "parent_ticker": "461300",
+      "parent_name": "아이스크림미디어"
+    },
+    {
+      "ticker": "049520",
+      "name": "유아이엘",
+      "market": "KR",
+      "sector": "스마트폰·전자담배",
+      "is_preferred": false,
+      "parent_ticker": "049520",
+      "parent_name": "유아이엘"
+    },
+    {
+      "ticker": "072870",
+      "name": "메가스터디",
+      "market": "KR",
+      "sector": "대학생·일반인교육",
+      "is_preferred": false,
+      "parent_ticker": "072870",
+      "parent_name": "메가스터디"
+    },
+    {
+      "ticker": "000480",
+      "name": "CR홀딩스",
+      "market": "KR",
+      "sector": "철강고로 내화물·부품",
+      "is_preferred": false,
+      "parent_ticker": "000480",
+      "parent_name": "CR홀딩스"
+    },
+    {
+      "ticker": "008370",
+      "name": "원풍",
+      "market": "KR",
+      "sector": "PVC산업용타포린원단",
+      "is_preferred": false,
+      "parent_ticker": "008370",
+      "parent_name": "원풍"
+    },
+    {
+      "ticker": "095570",
+      "name": "AJ네트웍스",
+      "market": "KR",
+      "sector": "렌탈 B2B",
+      "is_preferred": false,
+      "parent_ticker": "095570",
+      "parent_name": "AJ네트웍스"
+    },
+    {
+      "ticker": "009180",
+      "name": "한솔로지스틱스",
+      "market": "KR",
+      "sector": "종합물류",
+      "is_preferred": false,
+      "parent_ticker": "009180",
+      "parent_name": "한솔로지스틱스"
+    },
+    {
+      "ticker": "009680",
+      "name": "모토닉",
+      "market": "KR",
+      "sector": "자동차연료시스템",
+      "is_preferred": false,
+      "parent_ticker": "009680",
+      "parent_name": "모토닉"
+    },
+    {
+      "ticker": "015360",
+      "name": "INVENI",
+      "market": "KR",
+      "sector": "도시가스·투자",
+      "is_preferred": false,
+      "parent_ticker": "015360",
+      "parent_name": "INVENI"
+    },
+    {
+      "ticker": "054040",
+      "name": "한국컴퓨터",
+      "market": "KR",
+      "sector": "디스플레이PBA",
+      "is_preferred": false,
+      "parent_ticker": "054040",
+      "parent_name": "한국컴퓨터"
+    },
+    {
+      "ticker": "014440",
+      "name": "영보화학",
+      "market": "KR",
+      "sector": "석유화학 폴리올레핀",
+      "is_preferred": false,
+      "parent_ticker": "014440",
+      "parent_name": "영보화학"
+    },
+    {
+      "ticker": "025000",
+      "name": "KPX케미칼",
+      "market": "KR",
+      "sector": "석유화학폴리올PPG",
+      "is_preferred": false,
+      "parent_ticker": "025000",
+      "parent_name": "KPX케미칼"
+    },
+    {
+      "ticker": "092230",
+      "name": "KPX홀딩스",
+      "market": "KR",
+      "sector": "KPX케미칼·진양홀딩스",
+      "is_preferred": false,
+      "parent_ticker": "092230",
+      "parent_name": "KPX홀딩스"
+    },
+    {
+      "ticker": "042500",
+      "name": "링네트",
+      "market": "KR",
+      "sector": "AI·데이터센터인프라",
+      "is_preferred": false,
+      "parent_ticker": "042500",
+      "parent_name": "링네트"
+    },
+    {
+      "ticker": "000270",
+      "name": "기아",
+      "market": "KR",
+      "sector": "자동차 모빌리티",
+      "is_preferred": false,
+      "parent_ticker": "000270",
+      "parent_name": "기아"
+    },
+    {
+      "ticker": "001450",
+      "name": "현대해상",
+      "market": "KR",
+      "sector": "종합손해보험",
+      "is_preferred": false,
+      "parent_ticker": "001450",
+      "parent_name": "현대해상"
+    },
+    {
+      "ticker": "024090",
+      "name": "디씨엠",
+      "market": "KR",
+      "sector": "철강 코팅·차선박건축용",
+      "is_preferred": false,
+      "parent_ticker": "024090",
+      "parent_name": "디씨엠"
+    },
+    {
+      "ticker": "001540",
+      "name": "안국약품",
+      "market": "KR",
+      "sector": "제약",
+      "is_preferred": false,
+      "parent_ticker": "001540",
+      "parent_name": "안국약품"
+    },
+    {
+      "ticker": "036530",
+      "name": "SNT홀딩스",
+      "market": "KR",
+      "sector": "차량부품·산업설비",
+      "is_preferred": false,
+      "parent_ticker": "036530",
+      "parent_name": "SNT홀딩스"
+    },
+    {
+      "ticker": "136540",
+      "name": "윈스테크넷",
+      "market": "KR",
+      "sector": "네트웍보안솔루션",
+      "is_preferred": false,
+      "parent_ticker": "136540",
+      "parent_name": "윈스테크넷"
+    },
+    {
+      "ticker": "017480",
+      "name": "삼현철강",
+      "market": "KR",
+      "sector": "포스코가공 열연후판",
+      "is_preferred": false,
+      "parent_ticker": "017480",
+      "parent_name": "삼현철강"
+    },
+    {
+      "ticker": "005385",
+      "name": "현대차우",
+      "market": "KR",
+      "sector": "자동차·로봇",
+      "is_preferred": true,
+      "parent_ticker": "005380",
+      "parent_name": "현대차"
+    },
+    {
+      "ticker": "005387",
+      "name": "현대차2우B",
+      "market": "KR",
+      "sector": "자동차·로봇",
+      "is_preferred": true,
+      "parent_ticker": "005380",
+      "parent_name": "현대차"
+    },
+    {
+      "ticker": "005389",
+      "name": "현대차3우B",
+      "market": "KR",
+      "sector": "자동차·로봇",
+      "is_preferred": true,
+      "parent_ticker": "005380",
+      "parent_name": "현대차"
+    },
+    {
+      "ticker": "194370",
+      "name": "제이에스코퍼레이션",
+      "market": "KR",
+      "sector": "패션ODM·호텔",
+      "is_preferred": false,
+      "parent_ticker": "194370",
+      "parent_name": "제이에스코퍼레이션"
+    },
+    {
+      "ticker": "418470",
+      "name": "KT밀리의서재",
+      "market": "KR",
+      "sector": "독서플랫폼",
+      "is_preferred": false,
+      "parent_ticker": "418470",
+      "parent_name": "KT밀리의서재"
+    },
+    {
+      "ticker": "001685",
+      "name": "대상우",
+      "market": "KR",
+      "sector": "음식료",
+      "is_preferred": true,
+      "parent_ticker": "001680",
+      "parent_name": "대상"
+    },
+    {
+      "ticker": "016380",
+      "name": "KG스틸",
+      "market": "KR",
+      "sector": "냉연강판",
+      "is_preferred": false,
+      "parent_ticker": "016380",
+      "parent_name": "KG스틸"
+    },
+    {
+      "ticker": "120115",
+      "name": "코오롱인더우",
+      "market": "KR",
+      "sector": "고기능화학",
+      "is_preferred": true,
+      "parent_ticker": "120110",
+      "parent_name": "코오롱인더"
+    },
+    {
+      "ticker": "069510",
+      "name": "에스텍",
+      "market": "KR",
+      "sector": "자동차스피커",
+      "is_preferred": false,
+      "parent_ticker": "069510",
+      "parent_name": "에스텍"
+    },
+    {
+      "ticker": "097955",
+      "name": "CJ제일제당우",
+      "market": "KR",
+      "sector": "식품·물류·택배",
+      "is_preferred": true,
+      "parent_ticker": "097950",
+      "parent_name": "CJ제일제당"
+    },
+    {
+      "ticker": "060980",
+      "name": "HL홀딩스",
+      "market": "KR",
+      "sector": "자동차부품",
+      "is_preferred": false,
+      "parent_ticker": "060980",
+      "parent_name": "HL홀딩스"
+    },
+    {
+      "ticker": "023590",
+      "name": "다우기술",
+      "market": "KR",
+      "sector": "키움증권·IT",
+      "is_preferred": false,
+      "parent_ticker": "023590",
+      "parent_name": "다우기술"
+    },
+    {
+      "ticker": "001120",
+      "name": "LX인터내셔널",
+      "market": "KR",
+      "sector": "자원·무역",
+      "is_preferred": false,
+      "parent_ticker": "001120",
+      "parent_name": "LX인터내셔널"
+    },
+    {
+      "ticker": "003555",
+      "name": "LG우",
+      "market": "KR",
+      "sector": "전자·2차전지·화학",
+      "is_preferred": true,
+      "parent_ticker": "003550",
+      "parent_name": "LG"
+    },
+    {
+      "ticker": "047050",
+      "name": "포스코인터내셔널",
+      "market": "KR",
+      "sector": "종합상사·에너지",
+      "is_preferred": false,
+      "parent_ticker": "047050",
+      "parent_name": "포스코인터내셔널"
+    },
+    {
+      "ticker": "011785",
+      "name": "금호석유우",
+      "market": "KR",
+      "sector": "특수석유화학",
+      "is_preferred": true,
+      "parent_ticker": "011780",
+      "parent_name": "금호석유"
+    },
+    {
+      "ticker": "090350",
+      "name": "노루페인트",
+      "market": "KR",
+      "sector": "페인트·코팅",
+      "is_preferred": false,
+      "parent_ticker": "090350",
+      "parent_name": "노루페인트"
+    },
+    {
+      "ticker": "002810",
+      "name": "삼영무역",
+      "market": "KR",
+      "sector": "안경렌즈·화학",
+      "is_preferred": false,
+      "parent_ticker": "002810",
+      "parent_name": "삼영무역"
+    },
+    {
+      "ticker": "317450",
+      "name": "명인제약",
+      "market": "KR",
+      "sector": "제약·중추신경·CDMO",
+      "is_preferred": false,
+      "parent_ticker": "317450",
+      "parent_name": "명인제약"
+    },
+    {
+      "ticker": "001800",
+      "name": "오리온홀딩스",
+      "market": "KR",
+      "sector": "식품·리가켐바이오",
+      "is_preferred": false,
+      "parent_ticker": "001800",
+      "parent_name": "오리온홀딩스"
+    },
+    {
+      "ticker": "000240",
+      "name": "한국앤컴퍼니",
+      "market": "KR",
+      "sector": "납축전지·지주",
+      "is_preferred": false,
+      "parent_ticker": "000240",
+      "parent_name": "한국앤컴퍼니"
+    },
+    {
+      "ticker": "306200",
+      "name": "세아제강",
+      "market": "KR",
+      "sector": "특수철강·강관",
+      "is_preferred": false,
+      "parent_ticker": "306200",
+      "parent_name": "세아제강"
+    },
+    {
+      "ticker": "065710",
+      "name": "서호전기",
+      "market": "KR",
+      "sector": "크레인구동제어",
+      "is_preferred": false,
+      "parent_ticker": "065710",
+      "parent_name": "서호전기"
+    },
+    {
+      "ticker": "192400",
+      "name": "쿠쿠홀딩스",
+      "market": "KR",
+      "sector": "쿠쿠전자 밥솥",
+      "is_preferred": false,
+      "parent_ticker": "192400",
+      "parent_name": "쿠쿠홀딩스"
+    },
+    {
+      "ticker": "316140",
+      "name": "우리금융지주",
+      "market": "KR",
+      "sector": "은행·종합금융",
+      "is_preferred": false,
+      "parent_ticker": "316140",
+      "parent_name": "우리금융지주"
+    },
+    {
+      "ticker": "161390",
+      "name": "한국타이어앤테크놀로지",
+      "market": "KR",
+      "sector": "타이어·공조",
+      "is_preferred": false,
+      "parent_ticker": "161390",
+      "parent_name": "한국타이어앤테크놀로지"
+    },
+    {
+      "ticker": "089470",
+      "name": "HDC현대EP",
+      "market": "KR",
+      "sector": "특수플라스틱",
+      "is_preferred": false,
+      "parent_ticker": "089470",
+      "parent_name": "HDC현대EP"
+    },
+    {
+      "ticker": "052330",
+      "name": "코텍",
+      "market": "KR",
+      "sector": "상업용 디스플레이",
+      "is_preferred": false,
+      "parent_ticker": "052330",
+      "parent_name": "코텍"
+    },
+    {
+      "ticker": "143160",
+      "name": "아이디스",
+      "market": "KR",
+      "sector": "영상보안CCTV",
+      "is_preferred": false,
+      "parent_ticker": "143160",
+      "parent_name": "아이디스"
+    },
+    {
+      "ticker": "043370",
+      "name": "피에이치에이",
+      "market": "KR",
+      "sector": "자동차 도어",
+      "is_preferred": false,
+      "parent_ticker": "043370",
+      "parent_name": "피에이치에이"
+    },
+    {
+      "ticker": "003490",
+      "name": "대한항공",
+      "market": "KR",
+      "sector": "항공·물류",
+      "is_preferred": false,
+      "parent_ticker": "003490",
+      "parent_name": "대한항공"
+    },
+    {
+      "ticker": "016590",
+      "name": "신대양제지",
+      "market": "KR",
+      "sector": "골판지 원지·상자",
+      "is_preferred": false,
+      "parent_ticker": "016590",
+      "parent_name": "신대양제지"
+    },
+    {
+      "ticker": "045100",
+      "name": "한양이엔지",
+      "market": "KR",
+      "sector": "반도체 설비",
+      "is_preferred": false,
+      "parent_ticker": "045100",
+      "parent_name": "한양이엔지"
+    },
+    {
+      "ticker": "007340",
+      "name": "DN오토모티브",
+      "market": "KR",
+      "sector": "차방진·공작기계",
+      "is_preferred": false,
+      "parent_ticker": "007340",
+      "parent_name": "DN오토모티브"
+    },
+    {
+      "ticker": "066575",
+      "name": "LG전자우",
+      "market": "KR",
+      "sector": "전기차·전장·가전",
+      "is_preferred": true,
+      "parent_ticker": "066570",
+      "parent_name": "LG전자"
+    },
+    {
+      "ticker": "054800",
+      "name": "아이디스홀딩스",
+      "market": "KR",
+      "sector": "영상보안·지주",
+      "is_preferred": false,
+      "parent_ticker": "054800",
+      "parent_name": "아이디스홀딩스"
+    }
+  ]
 }
-
-session = requests.Session()
-TRIGGER_WORDS = ("배당", "공개매수", "소각", "자기주식", "단기차입금", "대량보유", "최대주주", "기업가치제고", "교환사채", "유상증자", "분할")
-
-def safe_round(val, digits=2):
-    try:
-        if val is None:
-            return None
-        f = float(val)
-        if math.isnan(f) or math.isinf(f):
-            return None
-        return round(f, digits)
-    except Exception:
-        return None
-
-# ==============================================================================
-# 4. 실시간 데이터 수집 모듈 (한국 OpenDART + 미국 SEC EDGAR + 일본·대만)
-# ==============================================================================
-def get_corp_map():
-    res = session.get(f"{DART_API_BASE}/corpCode.xml", params={"crtfc_key": DART_API_KEY}, timeout=25)
-    with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
-        root = ET.fromstring(zf.read("CORPCODE.xml"))
-    return {
-        (x.findtext("stock_code") or "").strip(): (x.findtext("corp_code") or "").strip()
-        for x in root.findall("list") if len((x.findtext("stock_code") or "").strip()) == 6
-    }
-
-def fetch_kr_stock(code, meta, corp_map):
-    cur_price = 0
-    try:
-        pr = session.get(f"{NAVER_M_BASE}/{code}/basic", headers={"User-Agent": "Mozilla/5.0"}, timeout=10).json()
-        cur_price = int(str(pr.get("closePrice", "0")).replace(",", ""))
-    except Exception:
-        pass
-
-    cc = corp_map.get(code, "")
-    disclosures, today_alerts = [], []
-    if cc:
-        try:
-            dl = session.get(f"{DART_API_BASE}/list.json", params={
-                "crtfc_key": DART_API_KEY, "corp_code": cc, "bgn_de": BGN_STR, "end_de": TODAY_STR, "page_count": 25
-            }, timeout=15).json()
-            if isinstance(dl, dict) and dl.get("status") == "000":
-                for d in (dl.get("list") or []):
-                    rdt = (d.get("rcept_dt") or "").strip()
-                    rnm = (d.get("report_nm") or "").strip()
-                    rno = (d.get("rcept_no") or "").strip()
-                    item = {
-                        "date": rdt,
-                        "title": rnm,
-                        "doc_id": rno,
-                        "is_today": (rdt == TODAY_STR),
-                        "is_trigger": any(w in rnm for w in TRIGGER_WORDS),
-                        "url": f"{DART_VIEW_BASE}{rno}"
-                    }
-                    disclosures.append(item)
-                    if rdt == TODAY_STR:
-                        today_alerts.append(item)
-        except Exception as e:
-            print(f"[경고] {meta['name']}({code}) DART 조회 예외: {e}")
-
-    return {
-        "ticker": code, "name": meta["name"], "market": "KR",
-        "role": meta["role"], "track": meta["track"],
-        "currency": "KRW", "current_price": cur_price,
-        "today_disclosures_count": len(today_alerts),
-        "today_disclosures": today_alerts,
-        "recent_90d_disclosures": disclosures[:8]
-    }
-
-def fetch_global_stock(ticker, meta):
-    info_summary = {}
-    try:
-        tk = yf.Ticker(ticker)
-        inf = tk.info or {}
-        price = inf.get("currentPrice") or inf.get("regularMarketPrice")
-        div_rate = inf.get("dividendRate")
-        raw_dy = inf.get("dividendYield")
-
-        if price and div_rate:
-            norm_dy = safe_round((float(div_rate) / float(price)) * 100, 2)
-        elif raw_dy is not None:
-            f_dy = float(raw_dy)
-            norm_dy = safe_round(f_dy * 100, 2) if f_dy < 0.3 else safe_round(f_dy, 2)
-        else:
-            norm_dy = None
-
-        raw_payout = inf.get("payoutRatio")
-        raw_roe = inf.get("returnOnEquity")
-
-        info_summary = {
-            "currency": inf.get("currency", "USD"),
-            "current_price": safe_round(price, 2),
-            "trailing_pe": safe_round(inf.get("trailingPE"), 2),
-            "price_to_book": safe_round(inf.get("priceToBook"), 2),
-            "dividend_yield_pct": norm_dy,
-            "payout_ratio_pct": safe_round(float(raw_payout) * 100, 1) if raw_payout is not None else None,
-            "roe_pct": safe_round(float(raw_roe) * 100, 1) if raw_roe is not None else None,
-            "debt_to_equity": safe_round(inf.get("debtToEquity"), 1),
-            "free_cashflow": inf.get("freeCashflow"),
-        }
-    except Exception as e:
-        info_summary["error"] = str(e)
-
-    disclosures, today_alerts = [], []
-    if meta["market"] == "US" and meta.get("cik"):
-        cik_padded = str(meta["cik"]).zfill(10)
-        try:
-            time.sleep(0.35)
-            sec_resp = session.get(f"{SEC_SUB_BASE}/CIK{cik_padded}.json", headers=SEC_HEADERS, timeout=15)
-            if sec_resp.status_code == 200 and sec_resp.text.strip().startswith("{"):
-                sec_data = sec_resp.json()
-                recent = sec_data.get("filings", {}).get("recent", {})
-                for fm, dt, acc, pdoc in zip(
-                    (recent.get("form") or [])[:25],
-                    (recent.get("filingDate") or [])[:25],
-                    (recent.get("accessionNumber") or [])[:25],
-                    (recent.get("primaryDocument") or [])[:25]
-                ):
-                    if fm in ("10-K", "10-Q", "8-K", "SC 13D", "SC 13D/A", "SC 13G", "DEF 14A"):
-                        acc_clean = acc.replace("-", "")
-                        item = {
-                            "date": dt, "title": f"SEC Form {fm}", "doc_id": acc,
-                            "is_today": (dt == TODAY_DASH),
-                            "url": f"{SEC_ARCH_BASE}/{int(cik_padded)}/{acc_clean}/{pdoc}"
-                        }
-                        disclosures.append(item)
-                        if dt == TODAY_DASH:
-                            today_alerts.append(item)
-        except Exception as e:
-            print(f"[안내] {meta['name']}({ticker}) SEC 폴백 전환: {e}")
-
-    if not disclosures:
-        try:
-            for n in (yf.Ticker(ticker).news or [])[:6]:
-                c = n.get("content") if isinstance(n.get("content"), dict) else n
-                pub_dt = str(c.get("pubDate") or "")[:10]
-                if not pub_dt and c.get("providerPublishTime"):
-                    pub_dt = datetime.fromtimestamp(c["providerPublishTime"], tz=KST).strftime("%Y-%m-%d")
-                title = c.get("title", "")
-                canon = c.get("canonicalUrl")
-                link = canon.get("url", "") if isinstance(canon, dict) else c.get("link", "")
-                item = {"date": pub_dt, "title": title, "doc_id": "YF_NEWS", "is_today": (pub_dt == TODAY_DASH), "url": link}
-                disclosures.append(item)
-                if pub_dt == TODAY_DASH:
-                    today_alerts.append(item)
-        except Exception:
-            pass
-
-    return {
-        "ticker": ticker, "name": meta["name"], "market": meta["market"],
-        "role": meta["role"], "track": meta["track"],
-        "valuation_and_fundamentals": info_summary,
-        "today_disclosures_count": len(today_alerts),
-        "today_disclosures": today_alerts,
-        "recent_disclosures_or_filings": disclosures[:6]
-    }
-
-# ==============================================================================
-# 5. Google Docs(노트북 동기화) + 네이버 메일(pakjuny@naver.com) 발송 모듈
-# ==============================================================================
-def update_google_doc(doc_id, text):
-    if not doc_id or not GCP_SA_JSON:
-        print("ℹ️ Google Docs 서비스 계정 미설정 — Google Docs 동기화 건너뜀 (네이버 메일 발송 진행)")
-        return
-    try:
-        from google.oauth2 import service_account
-        creds = service_account.Credentials.from_service_account_info(
-            json.loads(GCP_SA_JSON), scopes=["https://" + "www.googleapis.com/auth/documents"]
-        )
-        docs_service = build("docs", "v1", credentials=creds)
-        doc = docs_service.documents().get(documentId=doc_id).execute()
-        content_list = doc.get("body", {}).get("content") or []
-        end_idx = content_list[-1].get("endIndex", 1) if content_list else 1
-
-        reqs = []
-        if end_idx > 2:
-            reqs.append({"deleteContentRange": {"range": {"startIndex": 1, "endIndex": end_idx - 1}}})
-        reqs.append({"insertText": {"location": {"index": 1}, "text": text}})
-        docs_service.documents().batchUpdate(documentId=doc_id, body={"requests": reqs}).execute()
-        print("✅ [Google Docs 덮어쓰기 완료]")
-    except Exception as e:
-        print(f"⚠️ [Google Docs 동기화 예외 - 이메일 발송 계속 진행]: {e}")
-
-def send_naver_email(subject, body_text):
-    if not NAVER_APP_PASS:
-        raise ValueError("NAVER_APP_PASS 시크릿이 등록되지 않았습니다.")
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = subject
-    msg["From"] = NAVER_EMAIL
-    msg["To"] = RECEIVER_EMAIL
-    msg.attach(MIMEText(body_text, "plain", "utf-8"))
-
-    with smtplib.SMTP_SSL("smtp.naver.com", 465, timeout=20) as server:
-        server.login(NAVER_EMAIL, NAVER_APP_PASS)
-        server.sendmail(NAVER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"✅ [네이버 메일 발송 완료] 수신처: {RECEIVER_EMAIL}")
-
-# ==============================================================================
-# 6. 메인 실행 파이프라인 (최신 Gemini 모델 자동 폴백 탑재)
-# ==============================================================================
-def generate_report_with_fallback(client, prompt):
-    candidate_models = ["gemini-3.8-flash", "gemini-3.0-flash", "gemini-2.5-flash"]
-    last_err = None
-    for m_name in candidate_models:
-        try:
-            print(f"🤖 모델 호출 시도: {m_name}")
-            resp = client.models.generate_content(model=m_name, contents=prompt)
-            if resp and getattr(resp, "text", None):
-                return resp.text, m_name
-        except Exception as e:
-            print(f"⚠️ {m_name} 호출 실패 ({e}) -> 다음 모델로 전환")
-            last_err = e
-    raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
-
-def main():
-    if not DART_API_KEY or not GEMINI_API_KEY:
-        raise ValueError("GitHub Secrets에 DART_API_KEY와 GEMINI_API_KEY를 먼저 등록하세요.")
-
-    print(f"⏳ [1/3] 한·미·일·대만 실시간 공시·시세 수집 시작 ({NOW_KST})...")
-    corp_map = get_corp_map()
-    all_records = []
-    for tkr, meta in GLOBAL_UNIVERSE.items():
-        if meta["market"] == "KR":
-            all_records.append(fetch_kr_stock(tkr, meta, corp_map))
-        else:
-            all_records.append(fetch_global_stock(tkr, meta))
-        time.sleep(0.15)
-
-    print("🧠 [2/3] AI 버크셔 4인 거장 + '깐깐한 김이사' 오늘의 공시 & 관찰종목 감사 중...")
-    client = genai.Client(api_key=GEMINI_API_KEY)
-    prompt = f"""
-너는 가치투자 대가 4인(워렌 버핏, 찰리 멍거, 단융핑, 리루)의 'AI 버크셔(investment-team)' 위원회이자,
-증거기반 특수상황 감사관('깐깐한 김이사')이다.
-[절대 원칙]:
-1. 절대 투자금액(원화/외화 평가액·주수)은 일절 표기하지 말고, 오직 상대 비중(%)·멀티플(PER/PBR)·배당률(%)·기대수익률(%) 기준으로만 작성하라.
-2. 아래 원장에 없는 재무/공시 수치는 절대 추정하지 말고 '원문 미확인(N/A)'으로 표기하라.
-
-[기준 시각]: {NOW_KST}
-[실시간 통합 원장]:
-{json.dumps(all_records, ensure_ascii=False, indent=2)}
-
-아래 4개 섹션 구조로 정교하고 간결하게 브리핑을 작성하라:
-1. **[🚨 오늘의 공시 & 긴급 모니터링 요약]**: `today_disclosures_count >= 1`인 종목 또는 최근 90일 내 핵심 트리거/Red Flag(배당·공개매수·자사주소각·EB·유상증자)가 포착된 주요 관찰 종목을 최상단에 집중 브리핑하라. (오늘 신규 공시가 없으면 "금일 신규 공시 없음 — 기존 핵심 트리거 추적 유지" 명시)
-2. **[국내 코어 4종목 & 신규 관찰 4종목 실시간 점검표]**: 현재가, 목표 비중 밴드 대비 리밸런싱 필요 여부, 최신 DART 공시(접수번호 `doc_id` 포함) 및 Red Flag 점검.
-3. **[해외(미국·일본·대만) 확장 종목 실시간 밸류에이션 & 4인 거장 코멘트]**: 실시간 PER, PBR, 배당률, ROE, SEC EDGAR 공시 근거 및 2030년 체제 전환 관점 의견.
-4. **[자기감사(Self-Audit) 출처 부록]**: 인용된 모든 공시·데이터의 `doc_id` 출처 및 N/A 항목 명시.
-"""
-    report_text, used_model = generate_report_with_fallback(client, prompt)
-    final_report = f"# 📊 [12시간 정기 브리핑] AI 버크셔 한·미·일·대만 공시·포트폴리오 감사\n- **갱신 시각:** {NOW_KST} (분석 모델: `{used_model}`)\n\n" + report_text
-
-    print("☁️ [3/3] Google Docs 동기화 및 네이버 메일(pakjuny@naver.com) 발송 실행...")
-    update_google_doc(GOOGLE_DOC_ID, final_report)
-    send_naver_email(f"[AI 버크셔 공시브리핑] {NOW_DT.strftime('%m/%d %H:%M')} 주요 관찰종목 점검", final_report)
-    print("\n" + "=" * 60 + "\n" + final_report)
-
-if __name__ == "__main__":
-    main()
+dividend_growth_watchlist.json 표시 중입니다.
