@@ -1,20 +1,22 @@
-name: AI Berkshire 4x Daily Global HTML Audit
+name: AI Berkshire 6-Hour (4x Daily) Naver Mail & Audit
 
 on:
   schedule:
-    # ① 08:15 KST (23:15 UTC) — 아침 개장 전 풀 브리핑
-    - cron: '15 23 * * 0-4'
-    # ② 11:45 KST (02:45 UTC) — 점심 아시아 오전장·공시 점검
-    - cron: '45 2 * * 1-5'
-    # ③ 15:50 KST (06:50 UTC) — 장마감 직후 국장·아시아 마감
-    - cron: '50 6 * * 1-5'
-    # ④ 20:15 KST (11:15 UTC) — 야간 국장시간외·미장 개장 전 풀 브리핑
-    - cron: '15 11 * * 1-5'
+    # 하루 4회 (6시간 간격) KST 기준 자동 실행:
+    # - 22:30 UTC = 07:30 KST (1회차: 미국 정규장 마감 + 한국·일본 개장 전 브리핑)
+    # - 04:30 UTC = 13:30 KST (2회차: 한국·아시아 장중 흐름 + 오전 DART 공시 점검)
+    # - 10:30 UTC = 19:30 KST (3회차: 한국·아시아 정규장 마감 + 장후 DART 집중 공시)
+    # - 16:30 UTC = 01:30 KST (4회차: 미국 정규장 장중 + SEC EDGAR 실시간 공시 포착)
+    - cron: '30 22,4,10,16 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  run-audit:
+  run-berkshire-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -24,34 +26,36 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Dependencies
-        run: pip install requests yfinance google-genai google-api-python-client google-auth
-
       - name: Restore AI Berkshire Cache
         uses: actions/cache@v4
         with:
           path: cache
-          key: ai-berkshire-cache-${{ github.run_id }}
+          key: berkshire-cache-${{ github.run_id }}
           restore-keys: |
-            ai-berkshire-cache-
+            berkshire-cache-
 
-      - name: Run Global Berkshire Audit v5.0
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests yfinance pandas google-genai google-api-python-client google-auth
+
+      - name: Run Global Berkshire Audit (4x Daily + SEC EDGAR Radar)
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          EDINET_API_KEY: ${{ secrets.EDINET_API_KEY }}
           GOOGLE_DOC_ID: ${{ secrets.GOOGLE_DOC_ID }}
           NAVER_EMAIL: ${{ secrets.NAVER_EMAIL || 'pakjuny@naver.com' }}
           NAVER_APP_PASS: ${{ secrets.NAVER_APP_PASS }}
           GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
-          REPORT_MODE: 'full'
-        run: python global_berkshire_bot.py
+        run: python -u global_berkshire_bot.py
 
-      - name: Upload Audit Reports & HTML
+      - name: Upload Audit Reports & Ledger
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: audit-reports-${{ github.run_number }}
-          path: reports/
+          name: berkshire-reports-${{ github.run_number }}
+          path: |
+            reports/*.json
+            reports/*.md
           retention-days: 30
-          if-no-files-found: ignore
+          if-no-files-found: warn
