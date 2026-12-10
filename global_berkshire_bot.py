@@ -29,12 +29,17 @@ REPORT_DIR = "reports"
 # ==============================================================================
 # 2. API 엔드포인트 및 시간 설정 (복사·붙여넣기 줄바꿈 방지 분리 표기)
 # ==============================================================================
-DART_API_BASE  = "https://" + "opendart.fss.or.kr/api"
-DART_VIEW_BASE = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
-NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
-SEC_SEARCH_URL = "https://" + "efts.sec.gov/LATEST/search-index"
+DART_API_BASE     = "https://" + "opendart.fss.or.kr/api"
+DART_VIEW_BASE    = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
+NAVER_M_BASE      = "https://" + "m.stock.naver.com/api/stock"
+SEC_SEARCH_URL    = "https://" + "efts.sec.gov/LATEST/search-index"
+SEC_TICKERS_URL   = "https://" + "www.sec.gov/files/company_tickers.json"
+SEC_ARCHIVE_BASE  = "https://" + "www.sec.gov/Archives/edgar/data"
 
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/4.0 (pakjuny@naver.com)"}
+SEC_HEADERS = {
+    "User-Agent": "GlobalBerkshireAudit/4.1 (pakjuny@naver.com)",
+    "Accept": "application/json",
+}
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -43,6 +48,7 @@ D7_STR = (NOW_DT - timedelta(days=7)).strftime("%Y%m%d")
 D30_STR = (NOW_DT - timedelta(days=30)).strftime("%Y%m%d")
 D90_STR = (NOW_DT - timedelta(days=90)).strftime("%Y%m%d")
 TODAY_DASH = NOW_DT.strftime("%Y-%m-%d")
+D2_DASH = (NOW_DT - timedelta(days=2)).strftime("%Y-%m-%d")
 D7_DASH = (NOW_DT - timedelta(days=7)).strftime("%Y-%m-%d")
 D30_DASH = (NOW_DT - timedelta(days=30)).strftime("%Y-%m-%d")
 
@@ -77,6 +83,7 @@ REGION_ETFS = [
 ]
 
 # 8개 핵심국(한국, 미국, 중국, 일본, 대만, 홍콩, 베트남, 인도) 30개 업종별 시가총액 대표 1종목 (총 240종목)
+# - 상폐/합병(601989.SS -> 600150.SS), OTC 접미사(4743.TW -> 4743.TWO), 베트남 HOSE 상장주(HAH.VN, PC1.VN, ELC.VN) 반영 완료
 COUNTRY_SECTOR_LEADERS = {
     "KR": [
         ("반도체", "005930.KS", "삼성전자"),
@@ -147,7 +154,7 @@ COUNTRY_SECTOR_LEADERS = {
         ("AI·소프트웨어", "002230.SZ", "iFlytek"),
         ("자동차·모빌리티", "002594.SZ", "BYD"),
         ("2차전지·배터리", "300750.SZ", "CATL"),
-        ("조선·해양", "601989.SS", "China Shipbuilding"),
+        ("조선·해양", "600150.SS", "China CSSC"),
         ("방위산업", "600760.SS", "AVIC Shenyang"),
         ("전력기기·원전", "601985.SS", "China National Nuclear"),
         ("철강·비철금속", "601899.SS", "Zijin Mining"),
@@ -229,7 +236,7 @@ COUNTRY_SECTOR_LEADERS = {
         ("기계·로봇", "2049.TW", "Hiwin Technologies"),
         ("지주회사", "1301.TW", "Formosa Plastics"),
         ("소매·유통", "2912.TW", "President Chain Store"),
-        ("제약·CDMO", "4743.TW", "Oneness Biotech"),
+        ("제약·CDMO", "4743.TWO", "Oneness Biotech"),
         ("IT하드웨어·전자", "2317.TW", "Hon Hai Precision"),
         ("게임", "3293.TWO", "International Games"),
         ("항공·여행", "2618.TW", "EVA Airways"),
@@ -275,8 +282,8 @@ COUNTRY_SECTOR_LEADERS = {
         ("AI·소프트웨어", "CMG.VN", "CMC Corp"),
         ("자동차·모빌리티", "HHS.VN", "Hoang Huy Investment"),
         ("2차전지·배터리", "PAC.VN", "Dry Cell & Storage Battery"),
-        ("조선·해양", "PVS.VN", "PetroVietnam Tech Services"),
-        ("방위산업", "VEA.VN", "Vietnam Engine & Agri"),
+        ("조선·해양", "HAH.VN", "Hai An Transport"),
+        ("방위산업", "PC1.VN", "PC1 Group"),
         ("전력기기·원전", "GEX.VN", "GELEX Group"),
         ("철강·비철금속", "HPG.VN", "Hoa Phat Group"),
         ("화학·정유", "GAS.VN", "PetroVietnam Gas"),
@@ -295,7 +302,7 @@ COUNTRY_SECTOR_LEADERS = {
         ("소매·유통", "MWG.VN", "Mobile World Inv"),
         ("제약·CDMO", "IMP.VN", "Imexpharm"),
         ("IT하드웨어·전자", "DGW.VN", "Digiworld Corp"),
-        ("게임", "VNZ.VN", "VNG Corp"),
+        ("게임", "ELC.VN", "ELCOM Corp"),
         ("항공·여행", "HVN.VN", "Vietnam Airlines"),
         ("섬유·의류", "TCM.VN", "Thanh Cong Textile"),
         ("제지·포장", "DHC.VN", "Dong Hai Ben Tre"),
@@ -388,7 +395,7 @@ def load_dividend_watchlist(filepath="dividend_growth_watchlist.json"):
     raise FileNotFoundError(f"워치리스트 파일을 찾을 수 없거나 비어 있습니다: {filepath}")
 
 # ==============================================================================
-# 5. 실시간 데이터 수집 모듈 (한국 네이버/DART + 글로벌 yfinance + 일일 캐시)
+# 5. 실시간 데이터 수집 모듈 (한국 네이버/DART + SEC CIK 매핑 + 글로벌 yfinance)
 # ==============================================================================
 def get_corp_map():
     os.makedirs(CACHE_DIR, exist_ok=True)
@@ -424,6 +431,45 @@ def get_corp_map():
             return mapping
         time.sleep(1.5)
     raise RuntimeError(f"OpenDART corpCode.xml ZIP 수신 실패: {res.text[:200]}")
+
+def get_sec_cik_map():
+    """SEC 공식 company_tickers.json(API 키 불필요, User-Agent만 필요)에서 10자리 CIK -> 상장 티커 매핑 로드"""
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    cache_path = os.path.join(CACHE_DIR, f"sec_cik_{TODAY_STR}.json")
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and len(cached) > 3000:
+                return cached
+        except Exception:
+            pass
+
+    sess = get_session()
+    try:
+        res = sess.get(SEC_TICKERS_URL, headers=SEC_HEADERS, timeout=20)
+        res.raise_for_status()
+        raw = res.json()
+        cik_map = {}
+        for _, row in raw.items():
+            cik_10 = str(row.get("cik_str", "")).zfill(10)
+            tkr = str(row.get("ticker", "")).strip().upper()
+            title = str(row.get("title", "")).strip()
+            if cik_10 and tkr:
+                cik_map[cik_10] = {"ticker": tkr, "title": title}
+        if len(cik_map) > 3000:
+            try:
+                for fn in os.listdir(CACHE_DIR):
+                    if fn.startswith("sec_cik_") and fn != os.path.basename(cache_path):
+                        os.remove(os.path.join(CACHE_DIR, fn))
+                with open(cache_path, "w", encoding="utf-8") as f:
+                    json.dump(cik_map, f, ensure_ascii=False)
+            except Exception:
+                pass
+            return cik_map
+    except Exception as e:
+        print(f"⚠️ SEC CIK 매핑 로드 경고: {e}")
+    return {}
 
 def fetch_kr_realtime(code):
     out = {"price": None, "chg_pct": None, "per": None, "pbr": None, "div_yield": None}
@@ -914,7 +960,6 @@ def scan_kr_new_radar(excluded_codes):
         except Exception:
             break
 
-    # 기간별(일간/주간/월간) 독립 집계 및 도출 근거 생성 (악성 Red Flag 1건이라도 있으면 제외)
     daily_list, weekly_list, monthly_list = [], [], []
     for sc, item in radar_map.items():
         if item["red_flags"] or not item["pos_events"]:
@@ -982,63 +1027,112 @@ def scan_kr_new_radar(excluded_codes):
         "monthly": monthly_top,
     }
 
-def extract_us_ticker(src):
+def resolve_sec_issuer(src, cik_map):
+    """SEC EFTS 검색 hit에서 ciks[] 및 display_names를 결합해 미국 상장 티커·기업명을 정확히 추출"""
+    ciks = src.get("ciks") or []
+    for raw_cik in ciks:
+        cik_10 = str(raw_cik).strip().zfill(10)
+        if cik_10 in cik_map:
+            info = cik_map[cik_10]
+            return info["ticker"], info["title"], cik_10
+
     tickers = src.get("tickers") or []
     if tickers and str(tickers[0]).strip():
-        return str(tickers[0]).strip().upper()
+        tkr = str(tickers[0]).strip().upper()
+        dn = (src.get("display_names") or [tkr])[0]
+        return tkr, str(dn).split("(")[0].strip(), (str(ciks[0]).zfill(10) if ciks else "")
+
     for dn in (src.get("display_names") or []):
         for cand in re.findall(r"\(([A-Z]{1,5}(?:-[A-Z])?)\)", str(dn)):
             if cand != "CIK":
-                return cand
-    return ""
+                return cand, str(dn).split("(")[0].strip(), (str(ciks[0]).zfill(10) if ciks else "")
+    return "", "", ""
 
-def scan_us_new_radar(excluded_tickers):
-    """미국 SEC EDGAR 주간(7일) / 월간(30일) 특이공시(SC 13D, SC TO-T) 및 레퍼런스 추출"""
+def scan_us_new_radar(excluded_tickers, cik_map):
+    """미국 SEC EDGAR 공식 공개 API(API 키 불필요)로 일간/주간/월간 특이공시(SCHEDULE 13D, SC 13D, SC TO-T, 8-K 자사주/공개매수) 스캔"""
     def _query_sec(start_dash, horizon_label, limit=3):
         hits_map = {}
         sess = get_session()
-        try:
-            resp = sess.get(SEC_SEARCH_URL, params={
-                "q": '"tender offer" OR "activist" OR "share repurchase"',
-                "forms": "SC 13D,SC TO-T",
+        queries = [
+            # 1) 행동주의 대량지분(SCHEDULE 13D / SC 13D) 및 공개매수(SC TO-T) — 제한적 q 없이 최신순 직접 조회
+            {
+                "forms": "SCHEDULE 13D,SC 13D,SC TO-T",
                 "dateRange": "custom",
                 "startdt": start_dash,
                 "enddt": TODAY_DASH,
-            }, headers=SEC_HEADERS, timeout=12).json()
-            for h in ((resp.get("hits") or {}).get("hits") or [])[:25]:
-                src = h.get("_source") or {}
-                tkr = extract_us_ticker(src)
-                if not tkr or tkr in excluded_tickers or tkr in hits_map or len(hits_map) >= limit:
-                    continue
-                names = src.get("display_names") or [tkr]
-                form_type = src.get("form", "")
-                filed_at = src.get("file_date", "")
-                adsh = src.get("adsh", "")
-                yf_m = fetch_yf_metrics(tkr)
-                rationale = (
-                    f"SEC {form_type} 공시 제출({filed_at}): "
-                    + ("공개매수(Tender Offer) 트리거" if "TO-T" in form_type else "5% 이상 행동주의/대량지분(SC 13D) 취득")
-                )
-                hits_map[tkr] = {
-                    "horizon": horizon_label,
-                    "ticker": tkr,
-                    "name": str(names[0]).split("(")[0].strip(),
-                    "form": form_type,
-                    "filed_at": filed_at,
-                    "doc_id": adsh,
-                    "rationale": rationale,
-                    "metrics": {
-                        "price": yf_m["price"],
-                        "per": yf_m["per"],
-                        "pbr": yf_m["pbr"],
-                        "div_yield_pct": yf_m["div_yield_pct"],
+                "sort": "desc",
+                "from": 0,
+            },
+            # 2) 8-K 주요사항보고서 중 자사주 매입(share repurchase) 및 공개매수(tender offer) 키워드 공시
+            {
+                "q": '"share repurchase" OR "tender offer"',
+                "forms": "8-K",
+                "dateRange": "custom",
+                "startdt": start_dash,
+                "enddt": TODAY_DASH,
+                "sort": "desc",
+                "from": 0,
+            },
+        ]
+
+        for params in queries:
+            if len(hits_map) >= limit:
+                break
+            try:
+                resp = sess.get(SEC_SEARCH_URL, params=params, headers=SEC_HEADERS, timeout=14).json()
+                for h in ((resp.get("hits") or {}).get("hits") or [])[:40]:
+                    src = h.get("_source") or {}
+                    tkr, issuer_name, cik_10 = resolve_sec_issuer(src, cik_map)
+                    if not tkr or tkr in excluded_tickers or tkr in hits_map:
+                        continue
+                    form_type = str(src.get("form", "")).strip()
+                    filed_at = str(src.get("file_date", "")).strip()
+                    adsh = str(src.get("adsh", "")).strip()
+                    adsh_nodash = adsh.replace("-", "")
+                    cik_num = str(int(cik_10)) if cik_10.isdigit() else ""
+                    sec_url = f"{SEC_ARCHIVE_BASE}/{cik_num}/{adsh_nodash}/{adsh}-index.htm" if (cik_num and adsh) else ""
+
+                    yf_m = fetch_yf_metrics(tkr)
+                    if yf_m["price"] is None:
+                        continue
+
+                    if "TO-T" in form_type:
+                        rationale = f"SEC {form_type} 공개매수(Tender Offer) 공식 신고 ({filed_at})"
+                    elif "13D" in form_type:
+                        rationale = f"SEC {form_type} 5% 이상 행동주의/경영참여 대량지분 취득 공시 ({filed_at})"
+                    else:
+                        rationale = f"SEC {form_type} 자사주 매입(Share Repurchase)·공개매수 주요사항 공시 ({filed_at})"
+
+                    hits_map[tkr] = {
+                        "horizon": horizon_label,
+                        "ticker": tkr,
+                        "name": issuer_name or tkr,
+                        "form": form_type,
+                        "filed_at": filed_at,
+                        "doc_id": adsh,
+                        "url": sec_url,
+                        "rationale": rationale,
+                        "metrics": {
+                            "price": yf_m["price"],
+                            "chg_1d_pct": yf_m["chg_1d_pct"],
+                            "per": yf_m["per"],
+                            "pbr": yf_m["pbr"],
+                            "div_yield_pct": yf_m["div_yield_pct"],
+                        }
                     }
-                }
-        except Exception:
-            pass
+                    if len(hits_map) >= limit:
+                        break
+            except Exception as e:
+                print(f"⚠️ SEC EDGAR 조회 경고 ({horizon_label}): {e}")
         return list(hits_map.values())
 
     return {
+        "scan_window": {
+            "daily": f"{D2_DASH}~{TODAY_DASH} (미국 시차 반영 최근 48h)",
+            "weekly": f"{D7_DASH}~{TODAY_DASH}",
+            "monthly": f"{D30_DASH}~{TODAY_DASH}",
+        },
+        "daily": _query_sec(D2_DASH, "일간 (Daily: 미국 최근 48h)", limit=3),
         "weekly": _query_sec(D7_DASH, "주간 (Weekly: 최근 7일)", limit=3),
         "monthly": _query_sec(D30_DASH, "월간 (Monthly: 최근 30일)", limit=3),
     }
@@ -1057,7 +1151,7 @@ def generate_ai_report(payload):
 1. 절대 투자금액(원화/외화 평가액·주수)은 일절 표기하지 말고, 상대 비중(%)·멀티플(PER/PBR)·배당률(%)·수익률(%) 기준으로만 작성하라.
 2. 원장에 없는 수치는 절대 추정하지 말고 'N/A'로 표기하라.
 3. 섹션 1(기존 유니버스 내부 특이사항)과 섹션 4(미편입 신규 레이더) 종목이 서로 중복되지 않도록 역할을 엄격히 분리하라.
-4. 모든 신규 레이더 종목은 반드시 **도출 근거(rationale)**와 **공시 레퍼런스(`doc_id`, 접수일자, 공시명)**를 빠짐없이 명시하라.
+4. 모든 신규 레이더 종목은 반드시 **도출 근거(rationale)**와 **공시 레퍼런스(`doc_id`, 접수일자, 공시명/서식명)**를 빠짐없이 명시하라.
 
 [기준 시각]: {NOW_KST}
 [실시간 정제 원장]:
@@ -1081,7 +1175,7 @@ def generate_ai_report(payload):
    - **(4-1) 배당성장주 통합 스코어 상위 10개 그룹 표**: 시장/프로파일, 보통주·우선주 배당률 및 스프레드, 가산점, 최종점수, 특이사항.
    - **(4-2) 미편입 신규 레이더 (일간 · 주간 · 월간 단위 및 근거/레퍼런스 명시)**:
      - **한국 일간(Daily: 당일) Top 5**, **한국 주간(Weekly: 최근 7일) Top 5**, **한국 월간(Monthly: 최근 30일) Top 5**를 각각 구분하여 제시하고, 각 종목마다 `현재가 / PER / PBR / 배당률`, **`[도출 근거]`(점수 산정 사유)**, **`[공시 레퍼런스]`(일자 · 공시명 · doc_id)**를 명확히 기록하라.
-     - **미국 SEC 신규 포착 (주간 / 월간)** 요약 (폼 유형, 제출일, `doc_id`, 도출 근거, 현재가·멀티플 포함; 없으면 "포착 0건" 명시).
+     - **미국 SEC 신규 레이더 (일간 · 주간 · 월간)**를 구분하여 제시하고, 각 종목마다 `티커 · 기업명 · 현재가 / PER / PBR / 배당률`, **`[도출 근거]`(서식 유형 및 트리거 사유)**, **`[공시 레퍼런스]`(제출일 · Form · doc_id)**를 명확히 기록하라.
    - 마지막에 **[깐깐한 김이사 감사 총평]** 3문장 이내로 마무리.
 """
     last_err = None
@@ -1248,6 +1342,7 @@ def main():
 
     print(f"⏳ [1/5] 코어·관찰 8종목 및 10개 권역 대표 ETF 수집 중 ({NOW_KST})...")
     code_to_corp = get_corp_map()
+    sec_cik_map = get_sec_cik_map()
     core_watch = collect_core_and_watch(code_to_corp)
     region_etfs = collect_region_etfs()
 
@@ -1258,7 +1353,7 @@ def main():
     print(f"⏳ [3/5] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...")
     div_top10, total_tickers, total_groups = build_dividend_top10(watchlist, code_to_corp)
 
-    print("⏳ [4/5] 미편입 한·미 신규 특이공시 레이더(일간/주간/월간 + 레퍼런스) 스캔 중...")
+    print("⏳ [4/5] 미편입 한·미 신규 특이공시 레이더(일간/주간/월간 + CIK 매핑 + 레퍼런스) 스캔 중...")
     excluded_kr = set(CORE_WATCH_UNIVERSE.keys()) | {
         it["ticker"] for it in watchlist if it["market"] == "KR"
     } | {
@@ -1268,9 +1363,8 @@ def main():
         etf["ticker"].upper() for etf in REGION_ETFS
     }
     kr_radar = scan_kr_new_radar(excluded_kr)
-    us_radar = scan_us_new_radar(excluded_us)
+    us_radar = scan_us_new_radar(excluded_us, sec_cik_map)
 
-    # AI 프롬프트 컨텍스트 최적화: 요약·매트릭스 중심 전달 (전체 240종목 원본은 JSON 원장에 백업)
     sector_leaders_for_ai = {
         "meta": sector_leaders["meta"],
         "country_summaries": sector_leaders["country_summaries"],
