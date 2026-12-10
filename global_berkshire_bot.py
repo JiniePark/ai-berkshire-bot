@@ -374,7 +374,7 @@ def get_session():
     sess = getattr(_thread_local, "session", None)
     if sess is None:
         sess = requests.Session()
-        retry = Retry(total=2, backoff_factor=0.4, status_forcelist=[429, 500, 502, 503, 504])
+        retry = Retry(total=2, backoff_factor=0.3, status_forcelist=[429, 500, 502, 503, 504])
         adapter = HTTPAdapter(max_retries=retry, pool_connections=12, pool_maxsize=12)
         sess.mount("https://", adapter)
         sess.mount("http://", adapter)
@@ -470,9 +470,8 @@ def get_sec_cik_map():
     sess = get_session()
     cik_map = {}
 
-    # 1순위: 거래소 정보까지 포함된 company_tickers_exchange.json
     try:
-        res = sess.get(SEC_TICKERS_EX_URL, headers=SEC_HEADERS, timeout=20)
+        res = sess.get(SEC_TICKERS_EX_URL, headers=SEC_HEADERS, timeout=15)
         res.raise_for_status()
         payload = res.json()
         fields = payload.get("fields") or []
@@ -492,10 +491,9 @@ def get_sec_cik_map():
     except Exception as e:
         print(f"⚠️ SEC company_tickers_exchange.json 로드 경고: {e}")
 
-    # 2순위 백업: company_tickers.json
     if len(cik_map) < 3000:
         try:
-            res = sess.get(SEC_TICKERS_URL, headers=SEC_HEADERS, timeout=20)
+            res = sess.get(SEC_TICKERS_URL, headers=SEC_HEADERS, timeout=15)
             res.raise_for_status()
             raw = res.json()
             for _, row in raw.items():
@@ -1081,7 +1079,7 @@ def scan_kr_new_radar(excluded_codes):
     }
 
 # ==============================================================================
-# 6-B. SEC EDGAR 3중 레이어(Atom RSS + Daily/Full Master Index + EFTS) 미국 종목발굴 엔진
+# 6-B. SEC EDGAR 3중 레이어(Atom RSS + Daily/Full Master Index + EFTS) 고속 미국 종목발굴 엔진
 # ==============================================================================
 SEC_SPAC_BLOCKWORDS = ("ACQUISITION CORP", "SPAC", "MERGER SUB", "BLANK CHECK", "TRUST UNITS", "HOLDINGS LP")
 TARGET_SEC_IDX_FORMS = {
@@ -1111,32 +1109,7 @@ def _classify_sec_catalyst(form_type, items_list=None):
     item_note = f" [Item {items_str}]" if items_str else ""
     return 3.0, f"자사주 매입(Buyback)·특별배당·공개매수 주요사항(8-K{item_note})"
 
-def _resolve_cik_via_submissions(cik_10, sub_cache):
-    """cik_map에 없는 CIK를 data.sec.gov/submissions/CIK{cik_10}.json에서 직접 조회"""
-    if cik_10 in sub_cache:
-        return sub_cache[cik_10]
-    sess = get_session()
-    res_obj = {"ticker": "", "title": "", "exchange": ""}
-    try:
-        r = sess.get(f"{SEC_SUBMISSIONS_URL}/CIK{cik_10}.json", headers=SEC_HEADERS, timeout=10)
-        if r.status_code == 200:
-            data = r.json()
-            tickers = data.get("tickers") or []
-            exchanges = data.get("exchanges") or []
-            name = str(data.get("name") or "").strip()
-            if tickers:
-                res_obj = {
-                    "ticker": str(tickers[0]).strip().upper(),
-                    "title": name,
-                    "exchange": str(exchanges[0]).strip() if exchanges else "",
-                }
-        time.sleep(0.12)
-    except Exception:
-        pass
-    sub_cache[cik_10] = res_obj
-    return res_obj
-
-def _fetch_sec_atom_entries(form_query, count=100):
+def _fetch_sec_atom_entries(form_query, count=80):
     """레이어 1: SEC 공식 실시간 Atom RSS 피드에서 (Subject) 대상 기업 공시 수집"""
     sess = get_session()
     entries = []
@@ -1152,7 +1125,7 @@ def _fetch_sec_atom_entries(form_query, count=100):
                 "output": "atom",
             },
             headers=SEC_HEADERS,
-            timeout=15,
+            timeout=10,
         )
         if r.status_code != 200 or "<feed" not in r.text[:400]:
             return entries
@@ -1160,7 +1133,6 @@ def _fetch_sec_atom_entries(form_query, count=100):
         ns = {"atom": "http://www.w3.org/2005/Atom"}
         for entry in root.findall("atom:entry", ns):
             title = (entry.findtext("atom:title", default="", namespaces=ns) or "").strip()
-            # 행동주의 펀드/인수자 측 제출 엔트리((Filed by))는 제외하고 피투자 대상((Subject))만 채택
             if "(Filed by)" in title:
                 continue
             cat = entry.find("atom:category", ns)
@@ -1185,18 +1157,18 @@ def _fetch_sec_atom_entries(form_query, count=100):
                 entries.append({
                     "cik_10": cik_10,
                     "name": name_part,
+                    "ticker_hint": "",
                     "form": form_type,
                     "filed_at": filed_at,
                     "adsh": adsh,
                     "url": href,
                     "items": [],
-                    "source": "ATOM_RSS",
                 })
     except Exception as e:
         print(f"⚠️ SEC Atom RSS 경고 ({form_query}): {e}")
     return entries
 
-def _parse_sec_idx_text(text, start_dash, end_dash, src_label):
+def _parse_sec_idx_text(text, start_dash, end_dash):
     entries = []
     in_data = False
     for line in text.splitlines():
@@ -1220,41 +1192,39 @@ def _parse_sec_idx_text(text, start_dash, end_dash, src_label):
         entries.append({
             "cik_10": cik_10,
             "name": cname,
+            "ticker_hint": "",
             "form": ft_up,
             "filed_at": date_filed,
             "adsh": adsh,
             "url": url,
             "items": [],
-            "source": src_label,
         })
     return entries
 
 def _fetch_sec_master_index_entries(start_dash, end_dash):
-    """
-    레이어 2: SEC 공식 Daily Master Index(최근 10영업일) + 분기 Full Master Index 파싱.
-    검색 쿼리 오류와 무관하게 전 시장 특수상황 공시(13D, TO-T, TO-I, 13E-3, DEFC14A)를 전수 확보.
-    """
+    """레이어 2: 최근 4영업일 Daily Master Index + 현재 분기 Full Master Index(1~2회) 고속 파싱"""
     sess = get_session()
     entries = []
 
-    # 2-A: 최근 10일간의 일별 master.YYYYMMDD.idx 수집
-    for delta in range(0, 10):
+    checked_days = 0
+    for delta in range(0, 7):
+        if checked_days >= 4:
+            break
         dt_obj = NOW_DT - timedelta(days=delta)
         if dt_obj.weekday() >= 5:
             continue
+        checked_days += 1
         y = dt_obj.year
         qtr = (dt_obj.month - 1) // 3 + 1
         ymd = dt_obj.strftime("%Y%m%d")
         idx_url = f"{SEC_DAILY_IDX_BASE}/{y}/QTR{qtr}/master.{ymd}.idx"
         try:
-            r = sess.get(idx_url, headers=SEC_HEADERS, timeout=12)
+            r = sess.get(idx_url, headers=SEC_HEADERS, timeout=8)
             if r.status_code == 200 and "CIK|Company Name|" in r.text[:600]:
-                entries.extend(_parse_sec_idx_text(r.text, start_dash, end_dash, "DAILY_IDX"))
-            time.sleep(0.11)
+                entries.extend(_parse_sec_idx_text(r.text, start_dash, end_dash))
         except Exception:
             pass
 
-    # 2-B: 30일 월간 범위를 커버하기 위해 현재 분기(필요 시 직전 분기) master.idx도 1회 조회
     quarters_to_check = [(NOW_DT.year, (NOW_DT.month - 1) // 3 + 1)]
     d30_dt = NOW_DT - timedelta(days=30)
     prev_yq = (d30_dt.year, (d30_dt.month - 1) // 3 + 1)
@@ -1264,17 +1234,16 @@ def _fetch_sec_master_index_entries(start_dash, end_dash):
     for y, qtr in quarters_to_check:
         full_url = f"{SEC_FULL_IDX_BASE}/{y}/QTR{qtr}/master.idx"
         try:
-            r = sess.get(full_url, headers=SEC_HEADERS, timeout=20)
+            r = sess.get(full_url, headers=SEC_HEADERS, timeout=15)
             if r.status_code == 200 and "CIK|Company Name|" in r.text[:600]:
-                entries.extend(_parse_sec_idx_text(r.text, start_dash, end_dash, "FULL_IDX"))
-            time.sleep(0.12)
+                entries.extend(_parse_sec_idx_text(r.text, start_dash, end_dash))
         except Exception as e:
             print(f"⚠️ SEC Full Index 경고 ({y} QTR{qtr}): {e}")
 
     return entries
 
 def _fetch_sec_efts_entries(start_dash, end_dash):
-    """레이어 3: 교정된 SEC EFTS 검색 API (오류 유발 sort 파라미터 제거, 8-K 자사주매입/특별배당 보완)"""
+    """레이어 3: 교정된 SEC EFTS 검색 API (8-K 자사주매입/특별배당 보완 및 display_names 티커 힌트 추출)"""
     sess = get_session()
     entries = []
     queries = [
@@ -1296,91 +1265,79 @@ def _fetch_sec_efts_entries(start_dash, end_dash):
     ]
     for params in queries:
         try:
-            r = sess.get(SEC_SEARCH_URL, params=params, headers=SEC_HEADERS, timeout=14)
+            r = sess.get(SEC_SEARCH_URL, params=params, headers=SEC_HEADERS, timeout=10)
             if r.status_code != 200:
                 continue
             hits = (r.json().get("hits") or {}).get("hits") or []
-            for h in hits[:60]:
+            for h in hits[:50]:
                 src = h.get("_source") or {}
                 ciks = [str(c).strip().zfill(10) for c in (src.get("ciks") or []) if str(c).strip()]
                 form_type = str(src.get("form", "")).strip().upper()
-                # SC 13D / SC TO-T의 경우 ciks[-1]이 피투자 대상 기업(Target)
                 target_cik = ciks[-1] if (len(ciks) >= 2 and ("13D" in form_type or "TO-T" in form_type)) else (ciks[0] if ciks else "")
                 filed_at = str(src.get("file_date", "")).strip()
                 adsh = str(src.get("adsh", "")).strip()
                 dn_list = src.get("display_names") or []
-                cname = str(dn_list[-1]).split("(")[0].strip() if dn_list else ""
+                raw_dn = str(dn_list[-1]).strip() if dn_list else ""
+                cname = raw_dn.split("(")[0].strip() if raw_dn else ""
+                m_tkr = re.search(r"\(([A-Z]{1,5})\)", raw_dn)
+                tkr_hint = m_tkr.group(1) if m_tkr else ""
                 cik_num = str(int(target_cik)) if target_cik.isdigit() else ""
                 url = f"{SEC_ARCHIVE_BASE}/{cik_num}/{adsh.replace('-', '')}/{adsh}-index.htm" if (cik_num and adsh) else ""
                 if target_cik and filed_at:
                     entries.append({
                         "cik_10": target_cik,
                         "name": cname,
+                        "ticker_hint": tkr_hint,
                         "form": form_type,
                         "filed_at": filed_at,
                         "adsh": adsh,
                         "url": url,
                         "items": src.get("items") or [],
-                        "source": "EFTS",
                     })
-            time.sleep(0.15)
         except Exception as e:
             print(f"⚠️ SEC EFTS 조회 경고: {e}")
     return entries
 
 def scan_us_new_radar(excluded_tickers, cik_map):
     """
-    SEC EDGAR 3중 레이어(Atom RSS + Daily/Quarterly Master Index + EFTS)를 통합해
-    최근 30일 전 시장 특수상황 공시를 1회 일괄 수집한 뒤,
-    일간(최근 48h) · 주간(7일) · 월간(30일) 각 Top 5 신규 종목을 도출.
+    [고속 최적화 버전]
+    SEC EDGAR 3중 레이어를 통합 수집한 뒤, 메모리의 전체 상장사 매핑(cik_map, 1만+ 기업)으로
+    즉시 티커를 변환(추가 HTTP 지연 0초)하고, 최종 후보군만 8스레드 병렬 yfinance 조회.
     """
     atom_entries = []
     for fq in ("SC 13D", "SC TO", "SC 13E-3"):
         atom_entries.extend(_fetch_sec_atom_entries(fq, count=80))
-        time.sleep(0.12)
 
     idx_entries = _fetch_sec_master_index_entries(D30_DASH, TODAY_DASH)
     efts_entries = _fetch_sec_efts_entries(D30_DASH, TODAY_DASH)
-
     all_raw = atom_entries + idx_entries + efts_entries
 
-    # CIK -> 미국 상장 티커 해석
-    sub_cache = {}
-    yf_cache = {}
-
-    def _resolve_ticker(cik_10, fallback_name):
-        if cik_10 in cik_map:
-            info = cik_map[cik_10]
-            return info["ticker"], info["title"] or fallback_name, info.get("exchange", "")
-        sub_info = _resolve_cik_via_submissions(cik_10, sub_cache)
-        return sub_info["ticker"], sub_info["title"] or fallback_name, sub_info.get("exchange", "")
-
-    # 고유 CIK 최대 80개까지만 선별 해석 (과다 API 호출 방지)
-    unique_ciks = []
-    seen_ciks = set()
-    # 최신 공시 및 고배점 공시 우선 정렬
-    all_raw.sort(key=lambda x: (x["filed_at"], _classify_sec_catalyst(x["form"], x.get("items"))[0]), reverse=True)
+    cik_to_equity = {}
     for row in all_raw:
         c = row["cik_10"]
-        if c and c not in seen_ciks:
-            seen_ciks.add(c)
-            unique_ciks.append((c, row["name"]))
-        if len(unique_ciks) >= 85:
-            break
+        if not c or c in cik_to_equity:
+            continue
+        if c in cik_map:
+            info = cik_map[c]
+            tkr = info["ticker"]
+            title = info["title"] or row["name"] or tkr
+            exch = info.get("exchange", "")
+        elif row.get("ticker_hint"):
+            tkr = row["ticker_hint"]
+            title = row["name"] or tkr
+            exch = ""
+        else:
+            continue
 
-    cik_to_equity = {}
-    for c, fname in unique_ciks:
-        tkr, title, exch = _resolve_ticker(c, fname)
         if not tkr or tkr in excluded_tickers or "." in tkr or len(tkr) > 5:
             continue
         if exch and exch.upper() not in ALLOWED_US_EXCHANGES:
             continue
-        up_name = (title or "").upper()
-        if any(bw in up_name for bw in SEC_SPAC_BLOCKWORDS):
+        if any(bw in title.upper() for bw in SEC_SPAC_BLOCKWORDS):
             continue
-        cik_to_equity[c] = {"ticker": tkr, "name": title or tkr, "exchange": exch}
+        cik_to_equity[c] = {"ticker": tkr, "name": title, "exchange": exch}
 
-    def _build_horizon(start_dash, horizon_label, limit=5):
+    def _group_horizon(start_dash):
         cand_map = {}
         for row in all_raw:
             if not (start_dash <= row["filed_at"] <= TODAY_DASH):
@@ -1411,18 +1368,28 @@ def scan_us_new_radar(excluded_tickers, cik_map):
                     "pts": cat_pts,
                     "desc": cat_desc,
                 })
+        return sorted(cand_map.values(), key=lambda x: x["catalyst_score"], reverse=True)[:12]
 
-        pre_sorted = sorted(cand_map.values(), key=lambda x: x["catalyst_score"], reverse=True)[:15]
+    pre_daily = _group_horizon(D2_DASH)
+    pre_weekly = _group_horizon(D7_DASH)
+    pre_monthly = _group_horizon(D30_DASH)
+
+    tickers_to_fetch = list({it["ticker"] for grp in (pre_daily, pre_weekly, pre_monthly) for it in grp})
+    yf_cache = {}
+    if tickers_to_fetch:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = {ex.submit(fetch_yf_metrics, tkr): tkr for tkr in tickers_to_fetch}
+            for fut in as_completed(futs):
+                yf_cache[futs[fut]] = fut.result()
+
+    def _finalize_horizon(pre_list, horizon_label, limit=5):
         ranked = []
-        for item in pre_sorted:
+        for item in pre_list:
             tkr = item["ticker"]
-            if tkr not in yf_cache:
-                yf_cache[tkr] = fetch_yf_metrics(tkr)
-            yf_m = yf_cache[tkr]
+            yf_m = yf_cache.get(tkr, {})
             price = yf_m.get("price")
             mcap_m = yf_m.get("market_cap_m")
 
-            # 동전주($5 미만) 및 초소형주($300M 미만) 배제
             if price is None or price < 5.0:
                 continue
             if mcap_m is not None and mcap_m < 300.0:
@@ -1490,12 +1457,12 @@ def scan_us_new_radar(excluded_tickers, cik_map):
         ranked.sort(key=lambda x: (x["score"], x["filing_count"]), reverse=True)
         return ranked[:limit]
 
-    daily_top = _build_horizon(D2_DASH, "일간 (Daily: 미국 최근 48h)", limit=5)
-    weekly_top = _build_horizon(D7_DASH, "주간 (Weekly: 최근 7일)", limit=5)
-    monthly_top = _build_horizon(D30_DASH, "월간 (Monthly: 최근 30일)", limit=5)
+    daily_top = _finalize_horizon(pre_daily, "일간 (Daily: 미국 최근 48h)", limit=5)
+    weekly_top = _finalize_horizon(pre_weekly, "주간 (Weekly: 최근 7일)", limit=5)
+    monthly_top = _finalize_horizon(pre_monthly, "월간 (Monthly: 최근 30일)", limit=5)
 
     print(
-        f"📡 SEC EDGAR 수집 완료: Atom={len(atom_entries)}건, MasterIdx={len(idx_entries)}건, "
+        f"📡 SEC EDGAR 고속 수집 완료: Atom={len(atom_entries)}건, MasterIdx={len(idx_entries)}건, "
         f"EFTS={len(efts_entries)}건 | 매핑상장사={len(cik_to_equity)}개 -> "
         f"일간={len(daily_top)}, 주간={len(weekly_top)}, 월간={len(monthly_top)}"
     )
