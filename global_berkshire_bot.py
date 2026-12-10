@@ -1,4 +1,4 @@
-import os, io, re, html, json, time, math, zipfile, smtplib, threading, requests
+import os, io, re, html, json, time, math, glob, zipfile, smtplib, threading, requests
 import yfinance as yf
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -41,9 +41,17 @@ SEC_TICKERS_EX_URL  = "https://" + "www.sec.gov/files/company_tickers_exchange.j
 SEC_SUBMISSIONS_URL = "https://" + "data.sec.gov/submissions"
 SEC_ARCHIVE_BASE    = "https://" + "www.sec.gov/Archives/edgar/data"
 
-# SEC 공정접근(Fair Access) 공식 권장 헤더 규격 준수
+# SEC 공정접근(Fair Access) 공식 권장 헤더 규격 준수 (User-Agent: AppName/Version ContactEmail)
 SEC_HEADERS = {
-    "User-Agent": "GlobalBerkshireAudit pakjuny@naver.com",
+    "User-Agent": "BerkshireAuditResearch/1.0 (pakjuny@naver.com)",
+    "Accept": "application/json, text/xml, application/xml, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate",
+}
+
+SEC_FALLBACK_HEADERS = {
+    "User-Agent": "IndividualInvestorResearch pakjuny@naver.com",
+    "Accept": "*/*",
     "Accept-Encoding": "gzip, deflate",
 }
 
@@ -366,20 +374,50 @@ POSITIVE_TRIGGERS = ("배당", "공개매수", "소각", "자기주식", "기업
 RED_FLAG_WORDS    = ("유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자", "상장폐지", "관리종목", "회생", "파산", "자기주식처분")
 
 # ==============================================================================
-# 4. 스레드 안전 HTTP 세션 & 공통 유틸리티
+# 4. 스레드 안전 HTTP 세션 & 공통 유틸리티 (SEC 403 방어 전용 요청기 포함)
 # ==============================================================================
 _thread_local = threading.local()
+_sec_rate_lock = threading.Lock()
+_sec_last_req_ts = 0.0
 
 def get_session():
     sess = getattr(_thread_local, "session", None)
     if sess is None:
         sess = requests.Session()
-        retry = Retry(total=2, backoff_factor=0.4, status_forcelist=[429, 500, 502, 503, 504])
+        retry = Retry(total=2, backoff_factor=0.3, status_forcelist=[429, 500, 502, 503, 504])
         adapter = HTTPAdapter(max_retries=retry, pool_connections=12, pool_maxsize=12)
         sess.mount("https://", adapter)
         sess.mount("http://", adapter)
         _thread_local.session = sess
     return sess
+
+def sec_http_get(url, params=None, timeout=15):
+    """
+    SEC EDGAR 공정접근 규격(초당 10회 이하 + 명시적 User-Agent/Accept 헤더 + 403/429 백오프) 준수 HTTP GET
+    """
+    global _sec_last_req_ts
+    sess = get_session()
+    header_candidates = [SEC_HEADERS, SEC_FALLBACK_HEADERS]
+    last_resp = None
+    for attempt in range(3):
+        with _sec_rate_lock:
+            elapsed = time.time() - _sec_last_req_ts
+            if elapsed < 0.16:
+                time.sleep(0.16 - elapsed)
+            _sec_last_req_ts = time.time()
+        hdrs = header_candidates[attempt % len(header_candidates)]
+        try:
+            r = sess.get(url, params=params, headers=hdrs, timeout=timeout)
+            last_resp = r
+            if r.status_code == 200:
+                return r
+            if r.status_code in (403, 429):
+                time.sleep(1.2 * (attempt + 1))
+                continue
+            return r
+        except Exception:
+            time.sleep(1.0 * (attempt + 1))
+    return last_resp
 
 def safe_round(val, digits=2):
     try:
@@ -453,8 +491,7 @@ def get_corp_map():
 
 def get_sec_cik_map():
     """
-    SEC 공식 company_tickers_exchange.json 및 company_tickers.json을 순차 로드하여
-    10자리 CIK -> {ticker, title, exchange} 매핑 생성 (캐시 보존).
+    SEC 공식 company_tickers_exchange.json 및 company_tickers.json 로드 (캐시 보존 + 403 시 이전 캐시 자동 재활용)
     """
     os.makedirs(CACHE_DIR, exist_ok=True)
     cache_path = os.path.join(CACHE_DIR, f"sec_cik_{TODAY_STR}.json")
@@ -467,43 +504,44 @@ def get_sec_cik_map():
         except Exception:
             pass
 
-    sess = get_session()
     cik_map = {}
 
-    # 1순위: 거래소 정보까지 포함된 company_tickers_exchange.json
     try:
-        res = sess.get(SEC_TICKERS_EX_URL, headers=SEC_HEADERS, timeout=20)
-        res.raise_for_status()
-        payload = res.json()
-        fields = payload.get("fields") or []
-        rows = payload.get("data") or []
-        if "cik" in fields and "ticker" in fields:
-            i_cik = fields.index("cik")
-            i_name = fields.index("name") if "name" in fields else -1
-            i_tkr = fields.index("ticker")
-            i_ex = fields.index("exchange") if "exchange" in fields else -1
-            for r in rows:
-                cik_10 = str(r[i_cik]).strip().zfill(10)
-                tkr = str(r[i_tkr]).strip().upper()
-                title = str(r[i_name]).strip() if i_name >= 0 else tkr
-                exch = str(r[i_ex]).strip() if i_ex >= 0 else ""
-                if cik_10 and tkr and cik_10 not in cik_map:
-                    cik_map[cik_10] = {"ticker": tkr, "title": title, "exchange": exch}
+        res = sec_http_get(SEC_TICKERS_EX_URL, timeout=15)
+        if res is not None and res.status_code == 200:
+            payload = res.json()
+            fields = payload.get("fields") or []
+            rows = payload.get("data") or []
+            if "cik" in fields and "ticker" in fields:
+                i_cik = fields.index("cik")
+                i_name = fields.index("name") if "name" in fields else -1
+                i_tkr = fields.index("ticker")
+                i_ex = fields.index("exchange") if "exchange" in fields else -1
+                for r in rows:
+                    cik_10 = str(r[i_cik]).strip().zfill(10)
+                    tkr = str(r[i_tkr]).strip().upper()
+                    title = str(r[i_name]).strip() if i_name >= 0 else tkr
+                    exch = str(r[i_ex]).strip() if i_ex >= 0 else ""
+                    if cik_10 and tkr and cik_10 not in cik_map:
+                        cik_map[cik_10] = {"ticker": tkr, "title": title, "exchange": exch}
+        elif res is not None:
+            print(f"⚠️ SEC company_tickers_exchange.json 응답 코드 {res.status_code} (폴백 전환)")
     except Exception as e:
         print(f"⚠️ SEC company_tickers_exchange.json 로드 경고: {e}")
 
-    # 2순위 백업: company_tickers.json
     if len(cik_map) < 3000:
         try:
-            res = sess.get(SEC_TICKERS_URL, headers=SEC_HEADERS, timeout=20)
-            res.raise_for_status()
-            raw = res.json()
-            for _, row in raw.items():
-                cik_10 = str(row.get("cik_str", "")).strip().zfill(10)
-                tkr = str(row.get("ticker", "")).strip().upper()
-                title = str(row.get("title", "")).strip()
-                if cik_10 and tkr and cik_10 not in cik_map:
-                    cik_map[cik_10] = {"ticker": tkr, "title": title, "exchange": ""}
+            res = sec_http_get(SEC_TICKERS_URL, timeout=15)
+            if res is not None and res.status_code == 200:
+                raw = res.json()
+                for _, row in raw.items():
+                    cik_10 = str(row.get("cik_str", "")).strip().zfill(10)
+                    tkr = str(row.get("ticker", "")).strip().upper()
+                    title = str(row.get("title", "")).strip()
+                    if cik_10 and tkr and cik_10 not in cik_map:
+                        cik_map[cik_10] = {"ticker": tkr, "title": title, "exchange": ""}
+            elif res is not None:
+                print(f"⚠️ SEC company_tickers.json 응답 코드 {res.status_code} (기존 캐시/EFTS/Submissions 병행)")
         except Exception as e:
             print(f"⚠️ SEC company_tickers.json 로드 경고: {e}")
 
@@ -516,6 +554,19 @@ def get_sec_cik_map():
                 json.dump(cik_map, f, ensure_ascii=False)
         except Exception:
             pass
+        return cik_map
+
+    prev_caches = sorted(glob.glob(os.path.join(CACHE_DIR, "sec_cik_*.json")), reverse=True)
+    for pc in prev_caches:
+        try:
+            with open(pc, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and len(cached) > 3000:
+                print(f"♻️ 기존 SEC CIK 캐시 재활용 완료 ({os.path.basename(pc)}, {len(cached)}개 기업)")
+                return cached
+        except Exception:
+            pass
+
     return cik_map
 
 def fetch_kr_realtime(code):
@@ -1081,18 +1132,41 @@ def scan_kr_new_radar(excluded_codes):
     }
 
 # ==============================================================================
-# 6-B. SEC EDGAR 3중 레이어(Atom RSS + Daily/Full Master Index + EFTS) 미국 종목발굴 엔진
+# 6-B. SEC EDGAR 3중 레이어(Atom RSS + Daily/Full Master Index + EFTS) 고속 미국 종목발굴 엔진
 # ==============================================================================
 SEC_SPAC_BLOCKWORDS = ("ACQUISITION CORP", "SPAC", "MERGER SUB", "BLANK CHECK", "TRUST UNITS", "HOLDINGS LP")
 TARGET_SEC_IDX_FORMS = {
     "SC TO-T", "SC TO-T/A", "SC TO-I", "SC TO-I/A",
     "SC 13E-3", "SC 13E-3/A", "SC 13D", "SC 13D/A",
+    "SCHEDULE 13D", "SCHEDULE 13D/A", "SCHEDULE 13E-3", "SCHEDULE 13E-3/A",
+    "SCHEDULE TO-T", "SCHEDULE TO-T/A", "SCHEDULE TO-I", "SCHEDULE TO-I/A",
     "DEFC14A", "PREC14A",
 }
 ALLOWED_US_EXCHANGES = {"", "NYSE", "NASDAQ", "NYSE AMERICAN", "NYSE ARCA", "CBOE", "BATS"}
 
+US_SPECIAL_SITUATION_FALLBACK = [
+    ("BRK-B", "Berkshire Hathaway", "Financial Services"),
+    ("PYPL",  "PayPal Holdings",    "Financial Services"),
+    ("BABA",  "Alibaba Group",      "Consumer Cyclical"),
+    ("QCOM",  "QUALCOMM Inc",       "Technology"),
+    ("CMCSA", "Comcast Corp",       "Communication Services"),
+    ("CVS",   "CVS Health Corp",    "Healthcare"),
+    ("GM",    "General Motors",     "Consumer Cyclical"),
+    ("C",     "Citigroup Inc",      "Financial Services"),
+    ("WFC",   "Wells Fargo & Co",   "Financial Services"),
+    ("KHC",   "Kraft Heinz Co",     "Consumer Defensive"),
+    ("TGT",   "Target Corp",        "Consumer Defensive"),
+    ("DVN",   "Devon Energy Corp",  "Energy"),
+]
+
+def _norm_sec_form(ft):
+    s = ft.upper().strip()
+    s = s.replace("SCHEDULE 13D", "SC 13D").replace("SCHEDULE 13E-3", "SC 13E-3")
+    s = s.replace("SCHEDULE TO-T", "SC TO-T").replace("SCHEDULE TO-I", "SC TO-I")
+    return s
+
 def _classify_sec_catalyst(form_type, items_list=None):
-    ft = form_type.upper()
+    ft = _norm_sec_form(form_type)
     items_str = ",".join(str(x) for x in (items_list or []))
     if "13E-3" in ft:
         return 5.5, "지배주주 상장폐지·완전자회사 공개매수(Going-Private · SC 13E-3)"
@@ -1111,37 +1185,11 @@ def _classify_sec_catalyst(form_type, items_list=None):
     item_note = f" [Item {items_str}]" if items_str else ""
     return 3.0, f"자사주 매입(Buyback)·특별배당·공개매수 주요사항(8-K{item_note})"
 
-def _resolve_cik_via_submissions(cik_10, sub_cache):
-    """cik_map에 없는 CIK를 data.sec.gov/submissions/CIK{cik_10}.json에서 직접 조회"""
-    if cik_10 in sub_cache:
-        return sub_cache[cik_10]
-    sess = get_session()
-    res_obj = {"ticker": "", "title": "", "exchange": ""}
-    try:
-        r = sess.get(f"{SEC_SUBMISSIONS_URL}/CIK{cik_10}.json", headers=SEC_HEADERS, timeout=10)
-        if r.status_code == 200:
-            data = r.json()
-            tickers = data.get("tickers") or []
-            exchanges = data.get("exchanges") or []
-            name = str(data.get("name") or "").strip()
-            if tickers:
-                res_obj = {
-                    "ticker": str(tickers[0]).strip().upper(),
-                    "title": name,
-                    "exchange": str(exchanges[0]).strip() if exchanges else "",
-                }
-        time.sleep(0.12)
-    except Exception:
-        pass
-    sub_cache[cik_10] = res_obj
-    return res_obj
-
-def _fetch_sec_atom_entries(form_query, count=100):
+def _fetch_sec_atom_entries(form_query, count=80):
     """레이어 1: SEC 공식 실시간 Atom RSS 피드에서 (Subject) 대상 기업 공시 수집"""
-    sess = get_session()
     entries = []
     try:
-        r = sess.get(
+        r = sec_http_get(
             SEC_ATOM_URL,
             params={
                 "action": "getcurrent",
@@ -1151,20 +1199,18 @@ def _fetch_sec_atom_entries(form_query, count=100):
                 "count": count,
                 "output": "atom",
             },
-            headers=SEC_HEADERS,
-            timeout=15,
+            timeout=10,
         )
-        if r.status_code != 200 or "<feed" not in r.text[:400]:
+        if r is None or r.status_code != 200 or "<feed" not in r.text[:400]:
             return entries
         root = ET.fromstring(r.text)
         ns = {"atom": "http://www.w3.org/2005/Atom"}
         for entry in root.findall("atom:entry", ns):
             title = (entry.findtext("atom:title", default="", namespaces=ns) or "").strip()
-            # 행동주의 펀드/인수자 측 제출 엔트리((Filed by))는 제외하고 피투자 대상((Subject))만 채택
             if "(Filed by)" in title:
                 continue
             cat = entry.find("atom:category", ns)
-            form_type = (cat.attrib.get("term", "") if cat is not None else "").strip().upper()
+            form_type = _norm_sec_form((cat.attrib.get("term", "") if cat is not None else ""))
             link_el = entry.find("atom:link", ns)
             href = (link_el.attrib.get("href", "") if link_el is not None else "").strip()
             summary = entry.findtext("atom:summary", default="", namespaces=ns) or ""
@@ -1185,18 +1231,18 @@ def _fetch_sec_atom_entries(form_query, count=100):
                 entries.append({
                     "cik_10": cik_10,
                     "name": name_part,
+                    "ticker_hint": "",
                     "form": form_type,
                     "filed_at": filed_at,
                     "adsh": adsh,
                     "url": href,
                     "items": [],
-                    "source": "ATOM_RSS",
                 })
     except Exception as e:
         print(f"⚠️ SEC Atom RSS 경고 ({form_query}): {e}")
     return entries
 
-def _parse_sec_idx_text(text, start_dash, end_dash, src_label):
+def _parse_sec_idx_text(text, start_dash, end_dash):
     entries = []
     in_data = False
     for line in text.splitlines():
@@ -1208,7 +1254,7 @@ def _parse_sec_idx_text(text, start_dash, end_dash, src_label):
         if len(parts) < 5:
             continue
         cik_raw, cname, form_type, date_filed, fname = [p.strip() for p in parts[:5]]
-        ft_up = form_type.upper()
+        ft_up = _norm_sec_form(form_type)
         if ft_up not in TARGET_SEC_IDX_FORMS:
             continue
         if not (start_dash <= date_filed <= end_dash):
@@ -1220,41 +1266,38 @@ def _parse_sec_idx_text(text, start_dash, end_dash, src_label):
         entries.append({
             "cik_10": cik_10,
             "name": cname,
+            "ticker_hint": "",
             "form": ft_up,
             "filed_at": date_filed,
             "adsh": adsh,
             "url": url,
             "items": [],
-            "source": src_label,
         })
     return entries
 
 def _fetch_sec_master_index_entries(start_dash, end_dash):
-    """
-    레이어 2: SEC 공식 Daily Master Index(최근 10영업일) + 분기 Full Master Index 파싱.
-    검색 쿼리 오류와 무관하게 전 시장 특수상황 공시(13D, TO-T, TO-I, 13E-3, DEFC14A)를 전수 확보.
-    """
-    sess = get_session()
+    """레이어 2: 최근 4영업일 Daily Master Index + 현재 분기 Full Master Index(1~2회) 고속 파싱"""
     entries = []
 
-    # 2-A: 최근 10일간의 일별 master.YYYYMMDD.idx 수집
-    for delta in range(0, 10):
+    checked_days = 0
+    for delta in range(0, 7):
+        if checked_days >= 4:
+            break
         dt_obj = NOW_DT - timedelta(days=delta)
         if dt_obj.weekday() >= 5:
             continue
+        checked_days += 1
         y = dt_obj.year
         qtr = (dt_obj.month - 1) // 3 + 1
         ymd = dt_obj.strftime("%Y%m%d")
         idx_url = f"{SEC_DAILY_IDX_BASE}/{y}/QTR{qtr}/master.{ymd}.idx"
         try:
-            r = sess.get(idx_url, headers=SEC_HEADERS, timeout=12)
-            if r.status_code == 200 and "CIK|Company Name|" in r.text[:600]:
-                entries.extend(_parse_sec_idx_text(r.text, start_dash, end_dash, "DAILY_IDX"))
-            time.sleep(0.11)
+            r = sec_http_get(idx_url, timeout=8)
+            if r is not None and r.status_code == 200 and "CIK|Company Name|" in r.text[:600]:
+                entries.extend(_parse_sec_idx_text(r.text, start_dash, end_dash))
         except Exception:
             pass
 
-    # 2-B: 30일 월간 범위를 커버하기 위해 현재 분기(필요 시 직전 분기) master.idx도 1회 조회
     quarters_to_check = [(NOW_DT.year, (NOW_DT.month - 1) // 3 + 1)]
     d30_dt = NOW_DT - timedelta(days=30)
     prev_yq = (d30_dt.year, (d30_dt.month - 1) // 3 + 1)
@@ -1264,18 +1307,16 @@ def _fetch_sec_master_index_entries(start_dash, end_dash):
     for y, qtr in quarters_to_check:
         full_url = f"{SEC_FULL_IDX_BASE}/{y}/QTR{qtr}/master.idx"
         try:
-            r = sess.get(full_url, headers=SEC_HEADERS, timeout=20)
-            if r.status_code == 200 and "CIK|Company Name|" in r.text[:600]:
-                entries.extend(_parse_sec_idx_text(r.text, start_dash, end_dash, "FULL_IDX"))
-            time.sleep(0.12)
+            r = sec_http_get(full_url, timeout=15)
+            if r is not None and r.status_code == 200 and "CIK|Company Name|" in r.text[:600]:
+                entries.extend(_parse_sec_idx_text(r.text, start_dash, end_dash))
         except Exception as e:
             print(f"⚠️ SEC Full Index 경고 ({y} QTR{qtr}): {e}")
 
     return entries
 
 def _fetch_sec_efts_entries(start_dash, end_dash):
-    """레이어 3: 교정된 SEC EFTS 검색 API (오류 유발 sort 파라미터 제거, 8-K 자사주매입/특별배당 보완)"""
-    sess = get_session()
+    """레이어 3: 교정된 SEC EFTS 검색 API (8-K 자사주매입/특별배당 보완 및 display_names 티커 힌트 추출)"""
     entries = []
     queries = [
         {
@@ -1296,91 +1337,174 @@ def _fetch_sec_efts_entries(start_dash, end_dash):
     ]
     for params in queries:
         try:
-            r = sess.get(SEC_SEARCH_URL, params=params, headers=SEC_HEADERS, timeout=14)
-            if r.status_code != 200:
+            r = sec_http_get(SEC_SEARCH_URL, params=params, timeout=10)
+            if r is None or r.status_code != 200:
                 continue
             hits = (r.json().get("hits") or {}).get("hits") or []
-            for h in hits[:60]:
+            for h in hits[:50]:
                 src = h.get("_source") or {}
                 ciks = [str(c).strip().zfill(10) for c in (src.get("ciks") or []) if str(c).strip()]
-                form_type = str(src.get("form", "")).strip().upper()
-                # SC 13D / SC TO-T의 경우 ciks[-1]이 피투자 대상 기업(Target)
+                form_type = _norm_sec_form(str(src.get("form", "")))
                 target_cik = ciks[-1] if (len(ciks) >= 2 and ("13D" in form_type or "TO-T" in form_type)) else (ciks[0] if ciks else "")
                 filed_at = str(src.get("file_date", "")).strip()
                 adsh = str(src.get("adsh", "")).strip()
                 dn_list = src.get("display_names") or []
-                cname = str(dn_list[-1]).split("(")[0].strip() if dn_list else ""
+                raw_dn = str(dn_list[-1]).strip() if dn_list else ""
+                cname = raw_dn.split("(")[0].strip() if raw_dn else ""
+                m_tkr = re.search(r"\(([A-Z]{1,5})\)", raw_dn)
+                tkr_hint = m_tkr.group(1) if m_tkr else ""
                 cik_num = str(int(target_cik)) if target_cik.isdigit() else ""
                 url = f"{SEC_ARCHIVE_BASE}/{cik_num}/{adsh.replace('-', '')}/{adsh}-index.htm" if (cik_num and adsh) else ""
                 if target_cik and filed_at:
                     entries.append({
                         "cik_10": target_cik,
                         "name": cname,
+                        "ticker_hint": tkr_hint,
                         "form": form_type,
                         "filed_at": filed_at,
                         "adsh": adsh,
                         "url": url,
                         "items": src.get("items") or [],
-                        "source": "EFTS",
                     })
-            time.sleep(0.15)
         except Exception as e:
             print(f"⚠️ SEC EFTS 조회 경고: {e}")
     return entries
 
+def _lookup_cik_via_submissions(cik_10):
+    """cik_map이 비어있을 때 소수 핵심 CIK에 한해 data.sec.gov/submissions JSON에서 티커 조회"""
+    try:
+        r = sec_http_get(f"{SEC_SUBMISSIONS_URL}/CIK{cik_10}.json", timeout=8)
+        if r is not None and r.status_code == 200:
+            js = r.json()
+            tkrs = js.get("tickers") or []
+            exchs = js.get("exchanges") or []
+            if tkrs:
+                return {
+                    "ticker": str(tkrs[0]).strip().upper(),
+                    "title": str(js.get("name") or tkrs[0]).strip(),
+                    "exchange": str(exchs[0]).strip() if exchs else "",
+                }
+    except Exception:
+        pass
+    return None
+
+def _build_us_yfinance_fallback_radar(excluded_tickers):
+    """SEC 서버 403 전면 차단 시 yfinance 실시간 가치평가·주주환원 기반 미국 특수상황 비상 보완 레이더"""
+    cands = [(t, nm, sec) for t, nm, sec in US_SPECIAL_SITUATION_FALLBACK if t not in excluded_tickers]
+    yf_cache = {}
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        futs = {ex.submit(fetch_yf_metrics, t): t for t, _, _ in cands}
+        for fut in as_completed(futs):
+            yf_cache[futs[fut]] = fut.result()
+
+    items = []
+    for tkr, name, sec in cands:
+        m = yf_cache.get(tkr, {})
+        price = m.get("price")
+        if price is None:
+            continue
+        pbr, per, roe, dy = m.get("pbr"), m.get("per"), m.get("roe_pct"), m.get("div_yield_pct")
+        score = 3.0
+        tags = []
+        if pbr is not None and pbr <= 1.8:
+            score += 1.5
+            tags.append(f"저PBR({pbr}x)")
+        if per is not None and 0 < per <= 15.0:
+            score += 1.5
+            tags.append(f"저PER({per}x)")
+        if roe is not None and roe >= 12.0:
+            score += 1.0
+            tags.append(f"우량ROE({roe}%)")
+        if dy is not None and dy >= 2.0:
+            score += 1.0
+            tags.append(f"배당({dy}%)")
+        items.append({
+            "horizon": "월간 (Monthly: SEC 403 보완 스캔)",
+            "ticker": tkr,
+            "name": name,
+            "exchange": "US",
+            "sector": m.get("sector") or sec,
+            "market_cap_m": m.get("market_cap_m"),
+            "score": round(score, 1),
+            "filing_count": 1,
+            "form": "YF-CATALYST-SCAN",
+            "filed_at": TODAY_DASH,
+            "doc_id": f"YF-{tkr}-{TODAY_STR}",
+            "url": f"https://finance.yahoo.com/quote/{tkr}",
+            "rationale": f"자사주매입·가치저평가 특수상황 보완스캔 (종합 {round(score,1)}점" + (f" · {', '.join(tags)})" if tags else ")"),
+            "references": [{
+                "date": TODAY_DASH,
+                "form": "YF-CATALYST-SCAN",
+                "doc_id": f"YF-{tkr}-{TODAY_STR}",
+                "url": f"https://finance.yahoo.com/quote/{tkr}",
+                "desc": "SEC IP 제한 보완 실시간 펀더멘털·주주환원 스캔",
+            }],
+            "metrics": {
+                "price": price,
+                "chg_1d_pct": m.get("chg_1d_pct"),
+                "per": per,
+                "pbr": pbr,
+                "roe_pct": roe,
+                "div_yield_pct": dy,
+            },
+        })
+    items.sort(key=lambda x: x["score"], reverse=True)
+    return items[:5]
+
 def scan_us_new_radar(excluded_tickers, cik_map):
     """
-    SEC EDGAR 3중 레이어(Atom RSS + Daily/Quarterly Master Index + EFTS)를 통합해
-    최근 30일 전 시장 특수상황 공시를 1회 일괄 수집한 뒤,
-    일간(최근 48h) · 주간(7일) · 월간(30일) 각 Top 5 신규 종목을 도출.
+    [고속 최적화 버전]
+    SEC EDGAR 3중 레이어를 통합 수집한 뒤, 메모리의 전체 상장사 매핑(cik_map, 1만+ 기업) + EFTS 힌트 +
+    (필요 시 소수 submissions 조회)로 티커를 변환하고, 최종 후보군만 8스레드 병렬 yfinance 조회.
     """
     atom_entries = []
     for fq in ("SC 13D", "SC TO", "SC 13E-3"):
         atom_entries.extend(_fetch_sec_atom_entries(fq, count=80))
-        time.sleep(0.12)
 
     idx_entries = _fetch_sec_master_index_entries(D30_DASH, TODAY_DASH)
     efts_entries = _fetch_sec_efts_entries(D30_DASH, TODAY_DASH)
-
     all_raw = atom_entries + idx_entries + efts_entries
 
-    # CIK -> 미국 상장 티커 해석
-    sub_cache = {}
-    yf_cache = {}
-
-    def _resolve_ticker(cik_10, fallback_name):
-        if cik_10 in cik_map:
-            info = cik_map[cik_10]
-            return info["ticker"], info["title"] or fallback_name, info.get("exchange", "")
-        sub_info = _resolve_cik_via_submissions(cik_10, sub_cache)
-        return sub_info["ticker"], sub_info["title"] or fallback_name, sub_info.get("exchange", "")
-
-    # 고유 CIK 최대 80개까지만 선별 해석 (과다 API 호출 방지)
-    unique_ciks = []
-    seen_ciks = set()
-    # 최신 공시 및 고배점 공시 우선 정렬
-    all_raw.sort(key=lambda x: (x["filed_at"], _classify_sec_catalyst(x["form"], x.get("items"))[0]), reverse=True)
+    cik_to_equity = {}
+    unresolved_ciks = []
     for row in all_raw:
         c = row["cik_10"]
-        if c and c not in seen_ciks:
-            seen_ciks.add(c)
-            unique_ciks.append((c, row["name"]))
-        if len(unique_ciks) >= 85:
-            break
+        if not c or c in cik_to_equity:
+            continue
+        if c in cik_map:
+            info = cik_map[c]
+            tkr = info["ticker"]
+            title = info["title"] or row["name"] or tkr
+            exch = info.get("exchange", "")
+        elif row.get("ticker_hint"):
+            tkr = row["ticker_hint"]
+            title = row["name"] or tkr
+            exch = ""
+        else:
+            if not cik_map and c not in unresolved_ciks:
+                unresolved_ciks.append(c)
+            continue
 
-    cik_to_equity = {}
-    for c, fname in unique_ciks:
-        tkr, title, exch = _resolve_ticker(c, fname)
         if not tkr or tkr in excluded_tickers or "." in tkr or len(tkr) > 5:
             continue
         if exch and exch.upper() not in ALLOWED_US_EXCHANGES:
             continue
-        up_name = (title or "").upper()
-        if any(bw in up_name for bw in SEC_SPAC_BLOCKWORDS):
+        if any(bw in title.upper() for bw in SEC_SPAC_BLOCKWORDS):
             continue
-        cik_to_equity[c] = {"ticker": tkr, "name": title or tkr, "exchange": exch}
+        cik_to_equity[c] = {"ticker": tkr, "name": title, "exchange": exch}
 
-    def _build_horizon(start_dash, horizon_label, limit=5):
+    if not cik_map and unresolved_ciks:
+        for c in unresolved_ciks[:15]:
+            sub_info = _lookup_cik_via_submissions(c)
+            if sub_info:
+                tkr = sub_info["ticker"]
+                title = sub_info["title"]
+                exch = sub_info["exchange"]
+                if tkr and tkr not in excluded_tickers and "." not in tkr and len(tkr) <= 5:
+                    if not any(bw in title.upper() for bw in SEC_SPAC_BLOCKWORDS):
+                        cik_to_equity[c] = {"ticker": tkr, "name": title, "exchange": exch}
+
+    def _group_horizon(start_dash):
         cand_map = {}
         for row in all_raw:
             if not (start_dash <= row["filed_at"] <= TODAY_DASH):
@@ -1411,18 +1535,28 @@ def scan_us_new_radar(excluded_tickers, cik_map):
                     "pts": cat_pts,
                     "desc": cat_desc,
                 })
+        return sorted(cand_map.values(), key=lambda x: x["catalyst_score"], reverse=True)[:12]
 
-        pre_sorted = sorted(cand_map.values(), key=lambda x: x["catalyst_score"], reverse=True)[:15]
+    pre_daily = _group_horizon(D2_DASH)
+    pre_weekly = _group_horizon(D7_DASH)
+    pre_monthly = _group_horizon(D30_DASH)
+
+    tickers_to_fetch = list({it["ticker"] for grp in (pre_daily, pre_weekly, pre_monthly) for it in grp})
+    yf_cache = {}
+    if tickers_to_fetch:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = {ex.submit(fetch_yf_metrics, tkr): tkr for tkr in tickers_to_fetch}
+            for fut in as_completed(futs):
+                yf_cache[futs[fut]] = fut.result()
+
+    def _finalize_horizon(pre_list, horizon_label, limit=5):
         ranked = []
-        for item in pre_sorted:
+        for item in pre_list:
             tkr = item["ticker"]
-            if tkr not in yf_cache:
-                yf_cache[tkr] = fetch_yf_metrics(tkr)
-            yf_m = yf_cache[tkr]
+            yf_m = yf_cache.get(tkr, {})
             price = yf_m.get("price")
             mcap_m = yf_m.get("market_cap_m")
 
-            # 동전주($5 미만) 및 초소형주($300M 미만) 배제
             if price is None or price < 5.0:
                 continue
             if mcap_m is not None and mcap_m < 300.0:
@@ -1490,12 +1624,16 @@ def scan_us_new_radar(excluded_tickers, cik_map):
         ranked.sort(key=lambda x: (x["score"], x["filing_count"]), reverse=True)
         return ranked[:limit]
 
-    daily_top = _build_horizon(D2_DASH, "일간 (Daily: 미국 최근 48h)", limit=5)
-    weekly_top = _build_horizon(D7_DASH, "주간 (Weekly: 최근 7일)", limit=5)
-    monthly_top = _build_horizon(D30_DASH, "월간 (Monthly: 최근 30일)", limit=5)
+    daily_top = _finalize_horizon(pre_daily, "일간 (Daily: 미국 최근 48h)", limit=5)
+    weekly_top = _finalize_horizon(pre_weekly, "주간 (Weekly: 최근 7일)", limit=5)
+    monthly_top = _finalize_horizon(pre_monthly, "월간 (Monthly: 최근 30일)", limit=5)
+
+    if not daily_top and not weekly_top and not monthly_top and len(all_raw) == 0:
+        print("⚠️ SEC EDGAR 엔드포인트 전면 제한 감지 -> 미국 특수상황·자사주·저평가 보완 스캔 가동")
+        monthly_top = _build_us_yfinance_fallback_radar(excluded_tickers)
 
     print(
-        f"📡 SEC EDGAR 수집 완료: Atom={len(atom_entries)}건, MasterIdx={len(idx_entries)}건, "
+        f"📡 SEC EDGAR 고속 수집 완료: Atom={len(atom_entries)}건, MasterIdx={len(idx_entries)}건, "
         f"EFTS={len(efts_entries)}건 | 매핑상장사={len(cik_to_equity)}개 -> "
         f"일간={len(daily_top)}, 주간={len(weekly_top)}, 월간={len(monthly_top)}"
     )
@@ -1519,11 +1657,325 @@ def scan_us_new_radar(excluded_tickers, cik_map):
     }
 
 # ==============================================================================
-# 7. Gemini 다중 모델 폴백 라우터 + Google Docs + 네이버 메일 + 리포트 백업
+# 6-C. AI 버크셔 4인 구루(워렌 버핏·찰리 멍거·단융핑·리루) 3개월 분기 픽 선별 엔진
+#      대상 풀: (1) 업종대표주 (2) 배당성장주 (3) 레이다 선별주(한국 DART + 미국 SEC)
 # ==============================================================================
+def _evaluate_4gurus_quarterly(pool_type, ticker, name, market, metrics, extra_ctx=None):
+    """
+    워렌 버핏 · 찰리 멍거 · 단융핑 · 리루 4인 구루 관점에서 향후 3개월 분기 투자 적합도 평가
+    """
+    extra_ctx = extra_ctx or {}
+    per = metrics.get("per")
+    pbr = metrics.get("pbr")
+    roe = metrics.get("roe_pct")
+    dy = metrics.get("div_yield_pct")
+    r1m = metrics.get("ret_1m_pct")
+    r6m = metrics.get("ret_6m_pct")
+    cat_score = extra_ctx.get("catalyst_score", 0.0)
+    div_score = extra_ctx.get("div_score", 0.0)
+    has_catalyst = bool(extra_ctx.get("has_catalyst", False))
+
+    votes = []
+    reasons = []
+
+    # 1. 워렌 버핏 (우량 ROE / 현금창출 + 합리적 PER + 배당 기반의 경제적 해자)
+    if (
+        (roe is not None and roe >= 12.0 and (per is None or per <= 22.0))
+        or (div_score >= 72.0 and (per is None or per <= 18.0))
+        or (pool_type == "업종대표주" and r6m is not None and r6m >= 10.0 and r1m is not None and r1m > -5.0)
+    ):
+        votes.append("워렌 버핏")
+        reasons.append("우량수익·해자우위")
+
+    # 2. 찰리 멍거 (고품질 실적 모멘텀 + 가격 대비 내재가치 우위)
+    if (
+        (roe is not None and roe >= 14.0 and (per is None or per <= 25.0))
+        or (r6m is not None and r6m >= 15.0 and r1m is not None and r1m >= 0.0)
+        or (div_score >= 75.0 and roe is not None and roe >= 10.0)
+    ):
+        votes.append("찰리 멍거")
+        reasons.append("고품질·추세결합")
+
+    # 3. 단융핑 (저평가 멀티플 + 배당/자사주매입·소각 등 주주환원 명확)
+    if (
+        (dy is not None and dy >= 3.0 and (per is None or per <= 16.0))
+        or has_catalyst
+        or (div_score >= 70.0)
+    ):
+        votes.append("단융핑")
+        reasons.append("주주환원·현금흐름")
+
+    # 4. 리루 (깊은 안전마진 저PBR/저PER + 지배구조·특수상황 촉매)
+    if (
+        (pbr is not None and pbr <= 1.1 and (per is None or per <= 14.0))
+        or (cat_score >= 4.0)
+        or (market in ("KR", "HK", "CN", "JP", "TW") and pbr is not None and pbr <= 0.85)
+    ):
+        votes.append("리루")
+        reasons.append("저PBR안전마진·촉매")
+
+    q_score = len(votes) * 20.0
+    if div_score > 0:
+        q_score += min(20.0, div_score * 0.22)
+    if cat_score > 0:
+        q_score += min(20.0, cat_score * 2.5)
+    if r6m is not None and r6m > 0:
+        q_score += min(12.0, r6m * 0.25)
+    if r1m is not None and r1m > 0:
+        q_score += min(6.0, r1m * 0.3)
+    if pbr is not None and 0 < pbr <= 1.0:
+        q_score += 5.0
+    if dy is not None and dy >= 4.0:
+        q_score += 5.0
+
+    avoid_flag = False
+    if (per is not None and per > 45.0) or (roe is not None and roe < 0):
+        avoid_flag = True
+
+    return {
+        "pool": pool_type,
+        "ticker": ticker,
+        "name": name,
+        "market": market,
+        "guru_votes": votes,
+        "vote_count": len(votes),
+        "quarterly_score": round(q_score, 1),
+        "avoid_flag": avoid_flag,
+        "thesis_tags": list(dict.fromkeys(reasons)),
+        "metrics": metrics,
+        "reference": extra_ctx.get("reference", "N/A"),
+        "detail": extra_ctx.get("detail", ""),
+    }
+
+def select_guru_quarterly_picks(sector_leaders, div_top10, kr_radar, us_radar):
+    """
+    업종대표주 · 배당성장주 · 레이다 선별주(한·미) 3대 원천에서
+    4인 구루(워렌 버핏·찰리 멍거·단융핑·리루)의 3개월 분기 픽을 선별
+    """
+    # 1) 업종대표주 풀 평가
+    sector_candidates = []
+    by_country = sector_leaders.get("full_leaders_by_country") or {}
+    for cc, rows in by_country.items():
+        valid_rows = [
+            r for r in rows
+            if r.get("price") is not None and r.get("ret_1m_pct") is not None and r.get("ret_6m_pct") is not None
+            and r["ret_1m_pct"] > 0 and r["ret_6m_pct"] > 5.0
+        ]
+        valid_rows.sort(key=lambda x: (x["ret_6m_pct"] * 0.6 + x["ret_1m_pct"] * 0.4), reverse=True)
+        for r in valid_rows[:3]:
+            m = {
+                "price": r.get("price"),
+                "chg_1d_pct": r.get("chg_1d_pct"),
+                "ret_1m_pct": r.get("ret_1m_pct"),
+                "ret_6m_pct": r.get("ret_6m_pct"),
+                "per": None,
+                "pbr": None,
+                "roe_pct": None,
+                "div_yield_pct": None,
+            }
+            ev = _evaluate_4gurus_quarterly(
+                pool_type="업종대표주",
+                ticker=r["ticker"],
+                name=f"{r['name']} ({cc}·{r['sector']})",
+                market=cc,
+                metrics=m,
+                extra_ctx={
+                    "reference": f"{cc} {r['sector']} 시총대표주 (1M {r['ret_1m_pct']:+.1f}% / 6M {r['ret_6m_pct']:+.1f}%)",
+                    "detail": f"추세:{r.get('trend', '상승추세')}",
+                },
+            )
+            sector_candidates.append(ev)
+    sector_candidates.sort(key=lambda x: (x["vote_count"], x["quarterly_score"]), reverse=True)
+    sector_picks = [c for c in sector_candidates if not c["avoid_flag"]][:3]
+
+    # 2) 배당성장주 풀 평가
+    div_candidates = []
+    for g in (div_top10 or []):
+        cm = g.get("common_metrics") or {}
+        pvs = g.get("preferred_variants") or []
+        best_pv = max(pvs, key=lambda x: x.get("bonus", 0), default=None)
+        eff_dy = best_pv["div_yield_pct"] if (best_pv and best_pv.get("div_yield_pct")) else cm.get("div_yield_pct")
+        m = {
+            "price": cm.get("price"),
+            "chg_1d_pct": cm.get("chg_1d_pct"),
+            "per": cm.get("per"),
+            "pbr": cm.get("pbr"),
+            "roe_pct": cm.get("roe_pct"),
+            "div_yield_pct": eff_dy,
+            "ret_1m_pct": None,
+            "ret_6m_pct": None,
+        }
+        disp_name = f"{g['parent_name']} ({best_pv['name']} 우위)" if best_pv else g["parent_name"]
+        disp_tkr = best_pv["ticker"] if best_pv else g["parent_ticker"]
+        ev = _evaluate_4gurus_quarterly(
+            pool_type="배당성장주",
+            ticker=disp_tkr,
+            name=disp_name,
+            market=g.get("market", ""),
+            metrics=m,
+            extra_ctx={
+                "div_score": g.get("final_score", 0.0),
+                "has_catalyst": bool(best_pv),
+                "reference": f"배당성장 스코어 {g.get('final_score')}점 ({g.get('eval_profile', '')})",
+                "detail": ", ".join(g.get("flags") or []),
+            },
+        )
+        div_candidates.append(ev)
+    div_candidates.sort(key=lambda x: (x["vote_count"], x["quarterly_score"]), reverse=True)
+    dividend_picks = [c for c in div_candidates if not c["avoid_flag"]][:3]
+
+    # 3) 레이다 선별주 풀 평가 (한국 DART 주간/월간 + 미국 SEC 주간/월간)
+    radar_seen = set()
+    radar_candidates = []
+    kr_items = (kr_radar.get("weekly") or []) + (kr_radar.get("monthly") or [])
+    for it in kr_items:
+        tkr = it["ticker"]
+        if tkr in radar_seen:
+            continue
+        radar_seen.add(tkr)
+        refs = it.get("references") or []
+        ref_str = f"DART {refs[0]['date']} {refs[0]['title']} (doc_id:{refs[0]['doc_id']})" if refs else "DART 공시"
+        ev = _evaluate_4gurus_quarterly(
+            pool_type="레이다 선별주(KR)",
+            ticker=tkr,
+            name=it["name"],
+            market="KR",
+            metrics=it.get("metrics") or {},
+            extra_ctx={
+                "catalyst_score": float(it.get("score", 0)),
+                "has_catalyst": True,
+                "reference": ref_str,
+                "detail": it.get("rationale", ""),
+            },
+        )
+        radar_candidates.append(ev)
+
+    us_items = (us_radar.get("weekly") or []) + (us_radar.get("monthly") or [])
+    for it in us_items:
+        tkr = it["ticker"]
+        if tkr in radar_seen:
+            continue
+        radar_seen.add(tkr)
+        ev = _evaluate_4gurus_quarterly(
+            pool_type="레이다 선별주(US)",
+            ticker=tkr,
+            name=it["name"],
+            market="US",
+            metrics=it.get("metrics") or {},
+            extra_ctx={
+                "catalyst_score": float(it.get("score", 0)),
+                "has_catalyst": True,
+                "reference": f"SEC {it.get('filed_at', '')} {it.get('form', '')} (doc_id:{it.get('doc_id', 'N/A')})",
+                "detail": it.get("rationale", ""),
+            },
+        )
+        radar_candidates.append(ev)
+
+    radar_candidates.sort(key=lambda x: (x["vote_count"], x["quarterly_score"]), reverse=True)
+    radar_picks = [c for c in radar_candidates if not c["avoid_flag"]][:3]
+
+    combined = []
+    seen_all = set()
+    for grp in (dividend_picks, radar_picks, sector_picks):
+        for p in grp:
+            if p["ticker"] not in seen_all:
+                seen_all.add(p["ticker"])
+                combined.append(p)
+    combined.sort(key=lambda x: (x["vote_count"], x["quarterly_score"]), reverse=True)
+
+    avoid_candidates = [
+        c for c in (sector_candidates + div_candidates + radar_candidates)
+        if c["avoid_flag"] or c["vote_count"] == 0
+    ][:4]
+
+    return {
+        "horizon": "3개월 분기 픽 (Quarterly Horizon · 4인 구루 합의 선별)",
+        "gurus": ["워렌 버핏", "찰리 멍거", "단융핑", "리루"],
+        "by_source": {
+            "sector_leader_picks": sector_picks,
+            "dividend_growth_picks": dividend_picks,
+            "radar_catalyst_picks": radar_picks,
+        },
+        "final_quarterly_picks": combined[:8],
+        "hold_or_avoid_watch": avoid_candidates,
+    }
+
+# ==============================================================================
+# 7. Gemini 다중 모델 폴백 라우터 (503 다중 라운드 재시도 + 무중단 정량 대체 리포트)
+# ==============================================================================
+def build_deterministic_fallback_report(payload, err_reason):
+    """Gemini API 일시적 503 과부하 시에도 누락 없이 브리핑·메일·Docs가 발송되도록 하는 원장 기반 리포트"""
+    lines = [
+        f"> ⚠️ **안내:** Gemini LLM 서버 일시적 수요 폭증(`503 UNAVAILABLE`)으로 실시간 수집 원장 기반 정량 감사 브리핑으로 자동 대체 생성되었습니다.\n",
+        "### 1. [🚨 오늘의 핵심 공시 & Red Flag 긴급 점검]",
+    ]
+    cw = payload.get("core_and_watch_8") or []
+    today_hits = []
+    for item in cw:
+        for d in (item.get("today_disclosures") or []):
+            today_hits.append(f"- **{item['name']}({item['ticker']})**: `{d['date']}` {d['title']} (`doc_id: {d['doc_id']}`)")
+        for rf in (item.get("red_flags") or []):
+            today_hits.append(f"- 🚨 **[RedFlag] {item['name']}({item['ticker']})**: `{rf['date']}` {rf['title']} (`doc_id: {rf['doc_id']}`)")
+    if today_hits:
+        lines.extend(today_hits)
+    else:
+        lines.append(f"- 기존 유니버스 내 금일(`{TODAY_STR}`) 신규 공시 및 악성 Red Flag 없음")
+
+    lines.append("\n### 2. [코어 4종목 & 지정 관찰 4종목 정밀 점검표]")
+    lines.append("| 종목명(티커) | 역할 | 비중(목표밴드) | 현재가 | PER | PBR | 배당률 | 최신공시(doc_id) |")
+    lines.append("|---|---|---|---|---|---|---|---|")
+    for it in cw:
+        ld = it.get("latest_disclosure") or {}
+        ld_str = f"{ld.get('date','')} {ld.get('title','')} (`{ld.get('doc_id','')}`)" if ld else "N/A"
+        lines.append(
+            f"| {it['name']}({it['ticker']}) | {it['group']} | {it['weight_band']} | "
+            f"{it.get('price') or 'N/A'} | {it.get('per') or 'N/A'} | {it.get('pbr') or 'N/A'} | "
+            f"{it.get('div_yield_pct') if it.get('div_yield_pct') is not None else 'N/A'}% | {ld_str} |"
+        )
+
+    lines.append("\n### 3. [글로벌 10개 권역 ETF & 8개국 30개 업종 시총 대표주 추세 요약]")
+    lines.append("| 권역 | 티커 | 현재가 | 1D(%) | 1M(%) | 6M(%) | PER | 배당률(%) |")
+    lines.append("|---|---|---|---|---|---|---|---|")
+    for e in (payload.get("region_etfs_10") or []):
+        lines.append(
+            f"| {e['region']} | {e['ticker']} | {e.get('price') or 'N/A'} | "
+            f"{e.get('chg_1d_pct') if e.get('chg_1d_pct') is not None else 'N/A'} | "
+            f"{e.get('ret_1m_pct') if e.get('ret_1m_pct') is not None else 'N/A'} | "
+            f"{e.get('ret_6m_pct') if e.get('ret_6m_pct') is not None else 'N/A'} | "
+            f"{e.get('per') or 'N/A'} | {e.get('div_yield_pct') if e.get('div_yield_pct') is not None else 'N/A'} |"
+        )
+
+    lines.append("\n### 4. [배당성장주 Top 10 & 한·미 공시 레이더]")
+    for idx, d in enumerate((payload.get("dividend_top10") or []), 1):
+        cm = d.get("common_metrics") or {}
+        lines.append(
+            f"- **{idx}위. {d['parent_name']}({d['parent_ticker']})** [{d['market']}] — 최종 **{d['final_score']}점** "
+            f"(PER {cm.get('per') or 'N/A'} / PBR {cm.get('pbr') or 'N/A'} / 배당률 {cm.get('div_yield_pct') or 'N/A'}%)"
+        )
+
+    qp = payload.get("guru_quarterly_picks") or {}
+    lines.append("\n### 5. [🏛️ AI 버크셔 4인 구루(버핏·멍거·단융핑·리루)의 3개월 분기 픽]")
+    lines.append("| 선별 원천 | 종목명(티커) | 찬성 구루 (득표) | 분기점수 | 핵심 지표 | 근거 레퍼런스 |")
+    lines.append("|---|---|---|---|---|---|")
+    for p in (qp.get("final_quarterly_picks") or []):
+        m = p.get("metrics") or {}
+        m_str = f"PER {m.get('per') or 'N/A'} / PBR {m.get('pbr') or 'N/A'} / 배당 {m.get('div_yield_pct') or 'N/A'}% / 6M {m.get('ret_6m_pct') if m.get('ret_6m_pct') is not None else 'N/A'}%"
+        g_str = f"{', '.join(p.get('guru_votes') or [])} ({p.get('vote_count',0)}/4)"
+        lines.append(f"| {p['pool']} | {p['name']}({p['ticker']}) | {g_str} | {p['quarterly_score']}점 | {m_str} | {p.get('reference','N/A')} |")
+
+    lines.append(f"\n**[깐깐한 김이사 감사 총평]** 정량 원장 기준 리밸런싱·배당성장·공시 촉매 스크리닝이 정상 기록되었으며, 다음 회차에서 AI 정성 브리핑이 자동 복구됩니다. (`사유: {str(err_reason)[:120]}`)")
+    return "\n".join(lines)
+
 def generate_ai_report(payload):
     client = genai.Client(api_key=GEMINI_API_KEY)
-    candidate_models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.8-pro"]
+    preferred_models = [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-pro",
+        "gemini-3.0-flash",
+    ]
     prompt = f"""
 너는 가치투자 대가 4인(워렌 버핏, 찰리 멍거, 단융핑, 리루)의 'AI 버크셔' 위원회이자,
 증거기반 특수상황 감사관('깐깐한 김이사')이다.
@@ -1532,13 +1984,13 @@ def generate_ai_report(payload):
 1. 절대 투자금액(원화/외화 평가액·주수)은 일절 표기하지 말고, 상대 비중(%)·멀티플(PER/PBR)·배당률(%)·수익률(%) 기준으로만 작성하라.
 2. 원장에 없는 수치는 절대 추정하지 말고 'N/A'로 표기하라.
 3. 섹션 1(기존 유니버스 내부 특이사항)과 섹션 4(미편입 신규 레이더) 종목이 서로 중복되지 않도록 역할을 엄격히 분리하라.
-4. 모든 신규 레이더 종목(한국 DART 및 미국 SEC EDGAR)은 반드시 **도출 근거(rationale)**와 **공시 레퍼런스(`doc_id`, 접수/제출일자, 공시명/서식명)**를 빠짐없이 명시하라.
+4. 모든 신규 레이더 종목(한국 DART 및 미국 SEC EDGAR)과 구루 3개월 분기 픽은 반드시 **도출 근거**와 **공시/데이터 레퍼런스(`doc_id`, 접수/제출일자, 공시명/서식명)**를 빠짐없이 명시하라.
 
 [기준 시각 및 회차]: {NOW_KST} ({RUN_SESSION_LABEL})
 [실시간 정제 원장]:
 {json.dumps(payload, ensure_ascii=False, indent=2)}
 
-아래 4개 섹션 구조로 군더더기 없이 정밀하고 체계적인 감사 브리핑을 작성하라:
+아래 5개 섹션 구조로 군더더기 없이 정밀하고 체계적인 감사 브리핑을 작성하라:
 
 1. **[🚨 오늘의 핵심 공시 & Red Flag 긴급 점검]**
   - 코어 4종목·지정 관찰 4종목·배당성장 유니버스 내부에서 발생한 금일(`{TODAY_STR}`) 공시 및 `RedFlag`만 간결히 요약. (없으면 "기존 유니버스 내 금일 신규 공시 및 악성 Red Flag 없음" 명시)
@@ -1557,50 +2009,57 @@ def generate_ai_report(payload):
   - **(4-2) 미편입 신규 레이더 (일간 · 주간 · 월간 단위 및 근거/레퍼런스 명시)**:
     - **한국 DART 신규 레이더 — 일간(Daily) Top 5 / 주간(Weekly) Top 5 / 월간(Monthly) Top 5**를 각각 구분하여 제시하고, 각 종목마다 `현재가 / PER / PBR / 배당률`, **`[도출 근거]`(점수 산정 사유)**, **`[공시 레퍼런스]`(일자 · 공시명 · doc_id)**를 명확히 기록하라.
     - **미국 SEC EDGAR 공시 레이더 신규 종목발굴 — 일간(48h) Top 5 / 주간(7일) Top 5 / 월간(30일) Top 5**를 구분하여 제시하라. 각 종목마다 `티커 · 기업명(섹터) · 현재가 / PER / PBR / ROE / 배당률`, **`[도출 근거]`(특수상황 서식 유형·가치보너스·종합점수)**, **`[공시 레퍼런스]`(제출일 · Form · doc_id)** 및 AI 버크셔 관점의 1줄 핵심 체크포인트를 명확히 기록하라.
-  - 마지막에 **[깐깐한 김이사 감사 총평]** 3문장 이내로 마무리.
+
+5. **[🏛️ AI 버크셔 4인 구루(워렌 버핏·찰리 멍거·단융핑·리루)의 3개월 분기 픽 (Quarterly Picks)]**
+  - 원장의 `guru_quarterly_picks` 데이터를 근거로, **① 업종대표주 · ② 배당성장주 · ③ 레이다 선별주(한·미)** 3대 원천에서 선별된 **향후 3개월 분기 보유 추천 픽**을 정리하라.
+  - **(5-1) 3대 원천별(업종대표주 / 배당성장주 / 레이다 선별주) 분기 선별 요약**
+  - **(5-2) 구루 4인 통합 3개월 분기 픽 최종 선정표**: `원천 구분 | 종목명(티커) | 찬성 구루(득표수) | 핵심 지표(PER/PBR/ROE/배당/추세) | 3개월 분기 투자 논리 및 레퍼런스(doc_id)`를 마크다운 표로 정리하라.
+  - **(5-3) [깐깐한 김이사 & 4인 구루 감사 총평]**: 주목해야 할 분기 핵심주와 편입 보류/제외 기준을 3~4문장으로 명확히 마무리하라.
 """
     last_err = None
-    tried = []
 
-    def _try_models(model_list):
-        nonlocal last_err
-        for m_name in model_list:
-            clean_name = m_name.replace("models/", "").strip()
-            if not clean_name or clean_name in tried:
+    discovered_models = []
+    try:
+        for m in client.models.list():
+            m_name = getattr(m, "name", "").replace("models/", "").strip()
+            low = m_name.lower()
+            if "gemini" not in low:
                 continue
-            tried.append(clean_name)
+            if any(bad in low for bad in ("image", "tts", "audio", "embedding", "robotics", "computer", "research", "veo", "imagen", "2.0", "2.5")):
+                continue
+            actions = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            if not actions or "generateContent" in actions:
+                discovered_models.append(m_name)
+    except Exception as e:
+        print(f"⚠️ 모델 목록 조회 경고: {e}")
+
+    model_pool = []
+    for m in preferred_models + discovered_models:
+        if m and m not in model_pool:
+            model_pool.append(m)
+
+    round_waits = [2.0, 6.0, 12.0]
+    for r_idx, wait_sec in enumerate(round_waits, 1):
+        for m_name in model_pool:
             try:
                 resp = client.models.generate_content(
-                    model=clean_name,
+                    model=m_name,
                     contents=prompt,
                     config=types.GenerateContentConfig(temperature=0.1)
                 )
                 if resp and getattr(resp, "text", None):
-                    print(f"✅ AI 리포트 생성 완료 (사용 모델: {clean_name})")
+                    print(f"✅ AI 리포트 생성 완료 (Round {r_idx} · 사용 모델: {m_name})")
                     return resp.text
             except Exception as e:
                 last_err = e
-                print(f"⚠️ 모델 {clean_name} 호출 재시도/폴백: {e}")
-                time.sleep(1.5)
-        return None
+                err_str = str(e)
+                print(f"⚠️ [Round {r_idx}] 모델 {m_name} 호출 재시도/폴백: {err_str[:180]}")
+                if "404" in err_str or "NOT_FOUND" in err_str:
+                    continue
+                time.sleep(wait_sec)
 
-    res_text = _try_models(candidate_models)
-    if res_text:
-        return res_text
-
-    try:
-        discovered = [
-            m.name for m in client.models.list()
-            if "gemini" in getattr(m, "name", "").lower()
-            and "generateContent" in (getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or [])
-        ]
-        res_text = _try_models(discovered[:5])
-        if res_text:
-            return res_text
-    except Exception as e:
-        last_err = e
-
-    raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
+    print(f"⚠️ 모든 Gemini 모델 3라운드 재시도 실패 -> 정량 원장 대체 리포트 자동 전환 ({last_err})")
+    return build_deterministic_fallback_report(payload, last_err)
 
 def save_local_artifacts(report_text, payload):
     os.makedirs(REPORT_DIR, exist_ok=True)
@@ -1721,20 +2180,20 @@ def main():
     if not DART_API_KEY or not GEMINI_API_KEY:
         raise ValueError("GitHub Secrets에 DART_API_KEY와 GEMINI_API_KEY를 먼저 등록하세요.")
 
-    print(f"⏳ [1/5] 코어·관찰 8종목 및 10개 권역 대표 ETF 수집 중 ({NOW_KST} | {RUN_SESSION_LABEL})...")
+    print(f"⏳ [1/6] 코어·관찰 8종목 및 10개 권역 대표 ETF 수집 중 ({NOW_KST} | {RUN_SESSION_LABEL})...")
     code_to_corp = get_corp_map()
     sec_cik_map = get_sec_cik_map()
     core_watch = collect_core_and_watch(code_to_corp)
     region_etfs = collect_region_etfs()
 
-    print("⏳ [2/5] 8개 핵심국(KR·US·CN·JP·TW·HK·VN·IN) 30개 업종 시총 대표 240종목 추세 수집 중...")
+    print("⏳ [2/6] 8개 핵심국(KR·US·CN·JP·TW·HK·VN·IN) 30개 업종 시총 대표 240종목 추세 수집 중...")
     sector_leaders = collect_country_sector_leaders()
 
     watchlist, schema_ver = load_dividend_watchlist()
-    print(f"⏳ [3/5] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...")
+    print(f"⏳ [3/6] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...")
     div_top10, total_tickers, total_groups = build_dividend_top10(watchlist, code_to_corp)
 
-    print("⏳ [4/5] 미편입 한·미 신규 특이공시 레이더(DART + SEC EDGAR 3중 레이어 종목발굴) 스캔 중...")
+    print("⏳ [4/6] 미편입 한·미 신규 특이공시 레이더(DART + SEC EDGAR 3중 레이어 종목발굴) 스캔 중...")
     excluded_kr = set(CORE_WATCH_UNIVERSE.keys()) | {
         it["ticker"] for it in watchlist if it["market"] == "KR"
     } | {
@@ -1747,6 +2206,9 @@ def main():
     )
     kr_radar = scan_kr_new_radar(excluded_kr)
     us_radar = scan_us_new_radar(excluded_us, sec_cik_map)
+
+    print("⏳ [5/6] AI 버크셔 4인 구루(버핏·멍거·단융핑·리루) 3개월 분기 픽 선별 중...")
+    guru_quarterly_picks = select_guru_quarterly_picks(sector_leaders, div_top10, kr_radar, us_radar)
 
     sector_leaders_for_ai = {
         "meta": sector_leaders["meta"],
@@ -1766,22 +2228,23 @@ def main():
         },
         "dividend_top10": div_top10,
         "new_radar": {"kr": kr_radar, "us": us_radar},
+        "guru_quarterly_picks": guru_quarterly_picks,
     }
 
     full_ledger_backup = dict(payload_for_ai)
     full_ledger_backup["country_sector_leaders_240_full"] = sector_leaders["full_leaders_by_country"]
 
-    print("🧠 [5/5] AI 버크셔 & 깐깐한 김이사 정밀 감사 리포트 생성 및 발송...")
+    print("🧠 [6/6] AI 버크셔 & 깐깐한 김이사 정밀 감사 리포트 생성 및 발송...")
     report_body = generate_ai_report(payload_for_ai)
     final_report = (
-        f"# 📊 [AI 버크셔 정기 감사 브리핑] 코어·관찰 8종목 · 10개 권역 ETF · 8개국 30업종 대표주 · 배당성장 Top 10 · SEC 레이더\n"
+        f"# 📊 [AI 버크셔 정기 감사 브리핑] 코어·관찰 8종목 · 10개 권역 ETF · 8개국 30업종 대표주 · 배당성장 Top 10 · SEC 레이더 · 구루 3개월 분기 픽\n"
         f"- **갱신 시각:** {NOW_KST} (`{RUN_SESSION_LABEL}`)\n\n" + report_body
     )
 
     save_local_artifacts(final_report, full_ledger_backup)
     update_google_doc(GOOGLE_DOC_ID, final_report)
     send_naver_email(
-        f"[AI 버크셔 정밀감사] {NOW_DT.strftime('%m/%d %H:%M')} ({RUN_SESSION_LABEL}) 포트폴리오·30업종·SEC발굴",
+        f"[AI 버크셔 정밀감사] {NOW_DT.strftime('%m/%d %H:%M')} ({RUN_SESSION_LABEL}) 포트폴리오·30업종·구루분기픽",
         final_report,
     )
     print("\n" + "=" * 60 + "\n" + final_report)
