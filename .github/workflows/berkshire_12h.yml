@@ -1,8 +1,8 @@
-name: AI Berkshire 12-Hour Naver Mail Audit
+name: AI Berkshire 12-Hour Naver Mail & Notebook Audit
 
 on:
   schedule:
-    # 매일 08:30 KST (23:30 UTC) 및 20:30 KST (11:30 UTC) — 12시간 간격 자동 실행
+    # 매일 08:30 KST (23:30 UTC) 및 20:30 KST (11:30 UTC) — 12시간 간격 실행
     - cron: '30 23,11 * * *'
   workflow_dispatch:
 
@@ -10,14 +10,40 @@ jobs:
   run-audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install requests yfinance google-genai google-api-python-client google-auth
-      - env:
+
+      - name: Install Dependencies
+        run: pip install requests yfinance google-genai google-api-python-client google-auth
+
+      - name: Restore AI Berkshire Cache
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: ai-berkshire-cache-${{ github.run_id }}
+          restore-keys: |
+            ai-berkshire-cache-
+
+      - name: Run Global Berkshire Audit v4.0
+        env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          NAVER_EMAIL: "pakjuny@naver.com"
+          GOOGLE_DOC_ID: ${{ secrets.GOOGLE_DOC_ID }}
+          NAVER_EMAIL: ${{ secrets.NAVER_EMAIL || 'pakjuny@naver.com' }}
           NAVER_APP_PASS: ${{ secrets.NAVER_APP_PASS }}
+          GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
         run: python global_berkshire_bot.py
+
+      - name: Upload Audit Reports & Ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-reports-${{ github.run_number }}
+          path: reports/
+          retention-days: 30
+          if-no-files-found: ignore
