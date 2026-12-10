@@ -1,27 +1,30 @@
-name: AI Berkshire 4x Daily Global Audit
+name: AI Berkshire 12-Hour Naver Mail & Audit
 
 on:
   schedule:
-    - cron: '15 23 * * *'   # 08:15 KST (개장 전 풀감사)
-    - cron: '45 2 * * *'    # 11:45 KST (12:00 점심시간 공시레이더)
-    - cron: '45 6 * * *'    # 15:45 KST (16:00 아시아 장마감 직후 공시레이더)
-    - cron: '15 12 * * *'   # 21:15 KST (미국 본장 개장 전 풀감사)
+    # 매일 08:30 KST (23:30 UTC) 및 20:30 KST (11:30 UTC)
+    - cron: '30 23,11 * * *'
   workflow_dispatch:
     inputs:
       mode:
-        description: '실행 모드 선택 (full 또는 radar)'
+        description: '실행 모드 선택 (daily / weekly / monthly)'
         required: true
-        default: 'full'
+        default: 'daily'
         type: choice
         options:
-          - full
-          - radar
+          - daily
+          - weekly
+          - monthly
+
+permissions:
+  contents: read
 
 jobs:
   run-berkshire-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Set up Python 3.11
@@ -29,7 +32,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Restore daily cache (DART/SEC CIK/Macro240/TDnet)
+      - name: Restore AI Berkshire Cache
         uses: actions/cache@v4
         with:
           path: cache
@@ -37,38 +40,36 @@ jobs:
           restore-keys: |
             berkshire-cache-
 
-      - name: Install dependencies
+      - name: Install Dependencies
         run: |
-          pip install --upgrade pip
+          python -m pip install --upgrade pip
           pip install requests yfinance pandas google-genai google-api-python-client google-auth
 
-      - name: Determine execution mode
-        id: set_mode
+      - name: Determine Run Mode
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "MODE=${{ github.event.inputs.mode }}" >> $GITHUB_ENV
-          elif [ "${{ github.event.schedule }}" = "45 2 * * *" ] || [ "${{ github.event.schedule }}" = "45 6 * * *" ]; then
-            echo "MODE=radar" >> $GITHUB_ENV
+            echo "RUN_MODE=${{ github.event.inputs.mode || 'daily' }}" >> $GITHUB_ENV
           else
-            echo "MODE=full" >> $GITHUB_ENV
+            echo "RUN_MODE=daily" >> $GITHUB_ENV
           fi
 
-      - name: Run AI Berkshire Bot
+      - name: Run Global Berkshire Audit
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_DOC_ID: ${{ secrets.GOOGLE_DOC_ID }}
-          GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
-          NAVER_EMAIL: ${{ secrets.NAVER_EMAIL }}
+          NAVER_EMAIL: ${{ secrets.NAVER_EMAIL || 'pakjuny@naver.com' }}
           NAVER_APP_PASS: ${{ secrets.NAVER_APP_PASS }}
-          EDINET_API_KEY: ${{ secrets.EDINET_API_KEY }}
-          RUN_MODE: ${{ env.MODE }}
-        run: |
-          python global_berkshire_bot.py --mode "$RUN_MODE"
+          GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
+        run: python -u global_berkshire_bot.py --mode "$RUN_MODE"
 
-      - name: Upload audit ledger artifact
+      - name: Upload Audit Reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: berkshire-ledger-${{ github.run_number }}-${{ env.MODE }}
-          path: reports/*.json
-          retention-days: 14
+          name: berkshire-reports-${{ github.run_number }}
+          path: |
+            reports/*.json
+            reports/*.md
+          retention-days: 30
+          if-no-files-found: warn
