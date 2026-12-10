@@ -34,7 +34,7 @@ DART_VIEW_BASE = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
 NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
 SEC_SEARCH_URL = "https://" + "efts.sec.gov/LATEST/search-index"
 
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/3.3 (pakjuny@naver.com)"}
+SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/3.4 (pakjuny@naver.com)"}
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -580,7 +580,7 @@ def scan_us_new_radar(excluded_tickers):
 # ==============================================================================
 def generate_ai_report(payload):
     client = genai.Client(api_key=GEMINI_API_KEY)
-    candidate_models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3-flash-preview"]
+    candidate_models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.8-pro"]
     prompt = f"""
 너는 가치투자 대가 4인(워렌 버핏, 찰리 멍거, 단융핑, 리루)의 'AI 버크셔' 위원회이자,
 증거기반 특수상황 감사관('깐깐한 김이사')이다.
@@ -605,20 +605,47 @@ def generate_ai_report(payload):
    - 마지막에 **[깐깐한 김이사 감사 총평]** 3문장 이내로 마무리.
 """
     last_err = None
-    for m_name in candidate_models:
-        try:
-            resp = client.models.generate_content(
-                model=m_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(temperature=0.1)
-            )
-            if resp and getattr(resp, "text", None):
-                print(f"✅ AI 리포트 생성 완료 (사용 모델: {m_name})")
-                return resp.text
-        except Exception as e:
-            last_err = e
-            print(f"⚠️ 모델 {m_name} 호출 재시도/폴백: {e}")
-            time.sleep(1.5)
+    tried = []
+
+    def _try_models(model_list):
+        nonlocal last_err
+        for m_name in model_list:
+            clean_name = m_name.replace("models/", "").strip()
+            if not clean_name or clean_name in tried:
+                continue
+            tried.append(clean_name)
+            try:
+                resp = client.models.generate_content(
+                    model=clean_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(temperature=0.1)
+                )
+                if resp and getattr(resp, "text", None):
+                    print(f"✅ AI 리포트 생성 완료 (사용 모델: {clean_name})")
+                    return resp.text
+            except Exception as e:
+                last_err = e
+                print(f"⚠️ 모델 {clean_name} 호출 재시도/폴백: {e}")
+                time.sleep(1.5)
+        return None
+
+    res_text = _try_models(candidate_models)
+    if res_text:
+        return res_text
+
+    # 명시된 후보 모델이 모두 실패할 경우 현재 API 키에서 사용 가능한 Gemini 모델 자동 탐색
+    try:
+        discovered = [
+            m.name for m in client.models.list()
+            if "gemini" in getattr(m, "name", "").lower()
+            and "generateContent" in (getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or [])
+        ]
+        res_text = _try_models(discovered[:5])
+        if res_text:
+            return res_text
+    except Exception as e:
+        last_err = e
+
     raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
 
 def save_local_artifacts(report_text, payload):
