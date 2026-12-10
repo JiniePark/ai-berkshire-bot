@@ -34,7 +34,7 @@ DART_VIEW_BASE = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
 NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
 SEC_SEARCH_URL = "https://" + "efts.sec.gov/LATEST/search-index"
 
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/3.4 (pakjuny@naver.com)"}
+SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/4.0 (pakjuny@naver.com)"}
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -44,9 +44,10 @@ D30_STR = (NOW_DT - timedelta(days=30)).strftime("%Y%m%d")
 D90_STR = (NOW_DT - timedelta(days=90)).strftime("%Y%m%d")
 TODAY_DASH = NOW_DT.strftime("%Y-%m-%d")
 D7_DASH = (NOW_DT - timedelta(days=7)).strftime("%Y-%m-%d")
+D30_DASH = (NOW_DT - timedelta(days=30)).strftime("%Y-%m-%d")
 
 # ==============================================================================
-# 3. 마스터 유니버스 정의 (코어 4 + 관찰 4 + 글로벌 10개 권역 대표 ETF)
+# 3. 마스터 유니버스 정의
 # ==============================================================================
 CORE_WATCH_UNIVERSE = {
     # [코어 보유 4종목: 합계 100.0%]
@@ -62,7 +63,6 @@ CORE_WATCH_UNIVERSE = {
     "036530": {"name": "SNT홀딩스",  "yf_ticker": "036530.KS", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "배당성장+자사주신탁"},
 }
 
-# 각 나라 대표종목 5선(50종목) 제외 -> 10개 권역 대표 ETF 벤치마크만 정밀 추적
 REGION_ETFS = [
     {"region": "한국 (KR)",          "ticker": "EWY",  "name": "iShares MSCI South Korea"},
     {"region": "미국 (US)",          "ticker": "SPY",  "name": "SPDR S&P 500"},
@@ -75,6 +75,266 @@ REGION_ETFS = [
     {"region": "신흥-남미 (LATAM)",  "ticker": "ILF",  "name": "iShares Latin America 40"},
     {"region": "신흥-동남아 (ASEAN)","ticker": "ASEA", "name": "Global X FTSE Southeast Asia"},
 ]
+
+# 8개 핵심국(한국, 미국, 중국, 일본, 대만, 홍콩, 베트남, 인도) 30개 업종별 시가총액 대표 1종목 (총 240종목)
+COUNTRY_SECTOR_LEADERS = {
+    "KR": [
+        ("반도체", "005930.KS", "삼성전자"),
+        ("AI·소프트웨어", "035420.KS", "NAVER"),
+        ("자동차·모빌리티", "005380.KS", "현대차"),
+        ("2차전지·배터리", "373220.KS", "LG에너지솔루션"),
+        ("조선·해양", "329180.KS", "HD현대중공업"),
+        ("방위산업", "012450.KS", "한화에어로스페이스"),
+        ("전력기기·원전", "267260.KS", "HD현대일렉트릭"),
+        ("철강·비철금속", "005490.KS", "POSCO홀딩스"),
+        ("화학·정유", "051910.KS", "LG화학"),
+        ("바이오·헬스케어", "207940.KS", "삼성바이오로직스"),
+        ("은행·금융지주", "105560.KS", "KB금융"),
+        ("증권·보험", "032830.KS", "삼성생명"),
+        ("통신서비스", "017670.KS", "SK텔레콤"),
+        ("유틸리티·전력", "015760.KS", "한국전력"),
+        ("음식료·필수소비", "097950.KS", "CJ제일제당"),
+        ("화장품·뷰티", "090430.KS", "아모레퍼시픽"),
+        ("엔터·미디어", "352820.KS", "하이브"),
+        ("해운·물류", "011200.KS", "HMM"),
+        ("건설·인프라", "000720.KS", "현대건설"),
+        ("기계·로봇", "277810.KQ", "레인보우로보틱스"),
+        ("지주회사", "003550.KS", "LG"),
+        ("소매·유통", "139480.KS", "이마트"),
+        ("제약·CDMO", "068270.KS", "셀트리온"),
+        ("IT하드웨어·전자", "009150.KS", "삼성전기"),
+        ("게임", "259960.KS", "크래프톤"),
+        ("항공·여행", "003490.KS", "대한항공"),
+        ("섬유·의류", "383220.KS", "F&F"),
+        ("제지·포장", "016590.KS", "신대양제지"),
+        ("가전·디스플레이", "066570.KS", "LG전자"),
+        ("인프라·리츠", "088980.KS", "맥쿼리인프라"),
+    ],
+    "US": [
+        ("반도체", "NVDA", "NVIDIA"),
+        ("AI·소프트웨어", "MSFT", "Microsoft"),
+        ("자동차·모빌리티", "TSLA", "Tesla"),
+        ("2차전지·배터리", "ALB", "Albemarle"),
+        ("조선·해양", "HII", "Huntington Ingalls"),
+        ("방위산업", "RTX", "RTX Corp"),
+        ("전력기기·원전", "GEV", "GE Vernova"),
+        ("철강·비철금속", "FCX", "Freeport-McMoRan"),
+        ("화학·정유", "XOM", "Exxon Mobil"),
+        ("바이오·헬스케어", "LLY", "Eli Lilly"),
+        ("은행·금융지주", "JPM", "JPMorgan Chase"),
+        ("증권·보험", "BRK-B", "Berkshire Hathaway"),
+        ("통신서비스", "TMUS", "T-Mobile US"),
+        ("유틸리티·전력", "NEE", "NextEra Energy"),
+        ("음식료·필수소비", "PG", "Procter & Gamble"),
+        ("화장품·뷰티", "EL", "Estee Lauder"),
+        ("엔터·미디어", "NFLX", "Netflix"),
+        ("해운·물류", "UPS", "United Parcel Service"),
+        ("건설·인프라", "URI", "United Rentals"),
+        ("기계·로봇", "CAT", "Caterpillar"),
+        ("지주회사", "HON", "Honeywell"),
+        ("소매·유통", "WMT", "Walmart"),
+        ("제약·CDMO", "JNJ", "Johnson & Johnson"),
+        ("IT하드웨어·전자", "AAPL", "Apple"),
+        ("게임", "EA", "Electronic Arts"),
+        ("항공·여행", "DAL", "Delta Air Lines"),
+        ("섬유·의류", "NKE", "Nike"),
+        ("제지·포장", "IP", "International Paper"),
+        ("가전·디스플레이", "AMZN", "Amazon"),
+        ("인프라·리츠", "PLD", "Prologis"),
+    ],
+    "CN": [
+        ("반도체", "688981.SS", "SMIC"),
+        ("AI·소프트웨어", "002230.SZ", "iFlytek"),
+        ("자동차·모빌리티", "002594.SZ", "BYD"),
+        ("2차전지·배터리", "300750.SZ", "CATL"),
+        ("조선·해양", "601989.SS", "China Shipbuilding"),
+        ("방위산업", "600760.SS", "AVIC Shenyang"),
+        ("전력기기·원전", "601985.SS", "China National Nuclear"),
+        ("철강·비철금속", "601899.SS", "Zijin Mining"),
+        ("화학·정유", "600938.SS", "CNOOC"),
+        ("바이오·헬스케어", "603259.SS", "WuXi AppTec"),
+        ("은행·금융지주", "601398.SS", "ICBC"),
+        ("증권·보험", "601318.SS", "Ping An Insurance"),
+        ("통신서비스", "600941.SS", "China Mobile"),
+        ("유틸리티·전력", "600900.SS", "China Yangtze Power"),
+        ("음식료·필수소비", "600519.SS", "Kweichow Moutai"),
+        ("화장품·뷰티", "603605.SS", "Proya Cosmetics"),
+        ("엔터·미디어", "300413.SZ", "Mango Excellent"),
+        ("해운·물류", "601919.SS", "COSCO Shipping"),
+        ("건설·인프라", "601668.SS", "China State Const"),
+        ("기계·로봇", "300124.SZ", "Shenzhen Inovance"),
+        ("지주회사", "600690.SS", "Haier Smart Home"),
+        ("소매·유통", "601888.SS", "China Tourism Duty Free"),
+        ("제약·CDMO", "600276.SS", "Jiangsu Hengrui"),
+        ("IT하드웨어·전자", "002475.SZ", "Luxshare Precision"),
+        ("게임", "002602.SZ", "Zhejiang Century Huatong"),
+        ("항공·여행", "601111.SS", "Air China"),
+        ("섬유·의류", "603877.SS", "Peacebird"),
+        ("제지·포장", "002078.SZ", "Shandong Sun Paper"),
+        ("가전·디스플레이", "000333.SZ", "Midea Group"),
+        ("인프라·리츠", "600048.SS", "Poly Developments"),
+    ],
+    "JP": [
+        ("반도체", "8035.T", "Tokyo Electron"),
+        ("AI·소프트웨어", "9984.T", "SoftBank Group"),
+        ("자동차·모빌리티", "7203.T", "Toyota Motor"),
+        ("2차전지·배터리", "6752.T", "Panasonic Holdings"),
+        ("조선·해양", "7011.T", "Mitsubishi Heavy Ind"),
+        ("방위산업", "7012.T", "Kawasaki Heavy Ind"),
+        ("전력기기·원전", "6501.T", "Hitachi"),
+        ("철강·비철금속", "5401.T", "Nippon Steel"),
+        ("화학·정유", "4063.T", "Shin-Etsu Chemical"),
+        ("바이오·헬스케어", "4568.T", "Daiichi Sankyo"),
+        ("은행·금융지주", "8306.T", "Mitsubishi UFJ"),
+        ("증권·보험", "8766.T", "Tokio Marine"),
+        ("통신서비스", "9432.T", "NTT"),
+        ("유틸리티·전력", "9501.T", "Tokyo Electric Power"),
+        ("음식료·필수소비", "2914.T", "Japan Tobacco"),
+        ("화장품·뷰티", "4911.T", "Shiseido"),
+        ("엔터·미디어", "6758.T", "Sony Group"),
+        ("해운·물류", "9101.T", "Nippon Yusen"),
+        ("건설·인프라", "1801.T", "Taisei Corp"),
+        ("기계·로봇", "6861.T", "Keyence"),
+        ("지주회사", "8058.T", "Mitsubishi Corp"),
+        ("소매·유통", "9983.T", "Fast Retailing"),
+        ("제약·CDMO", "4502.T", "Takeda Pharma"),
+        ("IT하드웨어·전자", "6981.T", "Murata Manufacturing"),
+        ("게임", "7974.T", "Nintendo"),
+        ("항공·여행", "9202.T", "ANA Holdings"),
+        ("섬유·의류", "3402.T", "Toray Industries"),
+        ("제지·포장", "3861.T", "Oji Holdings"),
+        ("가전·디스플레이", "6503.T", "Mitsubishi Electric"),
+        ("인프라·리츠", "8801.T", "Mitsui Fudosan"),
+    ],
+    "TW": [
+        ("반도체", "2330.TW", "TSMC"),
+        ("AI·소프트웨어", "2382.TW", "Quanta Computer"),
+        ("자동차·모빌리티", "2207.TW", "Hotai Motor"),
+        ("2차전지·배터리", "2308.TW", "Delta Electronics"),
+        ("조선·해양", "2208.TW", "CSBC Corp"),
+        ("방위산업", "2634.TW", "Aerospace Ind Dev"),
+        ("전력기기·원전", "1519.TW", "Fortune Electric"),
+        ("철강·비철금속", "2002.TW", "China Steel"),
+        ("화학·정유", "6505.TW", "Formosa Petrochemical"),
+        ("바이오·헬스케어", "6446.TW", "PharmaEssentia"),
+        ("은행·금융지주", "2881.TW", "Fubon Financial"),
+        ("증권·보험", "2882.TW", "Cathay Financial"),
+        ("통신서비스", "2412.TW", "Chunghwa Telecom"),
+        ("유틸리티·전력", "9921.TW", "Giant Manufacturing"),
+        ("음식료·필수소비", "1216.TW", "Uni-President"),
+        ("화장품·뷰티", "4137.TW", "Chlitina Holding"),
+        ("엔터·미디어", "3045.TW", "Taiwan Mobile"),
+        ("해운·물류", "2603.TW", "Evergreen Marine"),
+        ("건설·인프라", "2542.TW", "Highwealth Const"),
+        ("기계·로봇", "2049.TW", "Hiwin Technologies"),
+        ("지주회사", "1301.TW", "Formosa Plastics"),
+        ("소매·유통", "2912.TW", "President Chain Store"),
+        ("제약·CDMO", "4743.TW", "Oneness Biotech"),
+        ("IT하드웨어·전자", "2317.TW", "Hon Hai Precision"),
+        ("게임", "3293.TWO", "International Games"),
+        ("항공·여행", "2618.TW", "EVA Airways"),
+        ("섬유·의류", "1476.TW", "Eclat Textile"),
+        ("제지·포장", "1907.TW", "YFY Inc"),
+        ("가전·디스플레이", "2357.TW", "ASUSTeK Computer"),
+        ("인프라·리츠", "5522.TW", "Farglory Land"),
+    ],
+    "HK": [
+        ("반도체", "0981.HK", "SMIC (HK)"),
+        ("AI·소프트웨어", "0700.HK", "Tencent Holdings"),
+        ("자동차·모빌리티", "1211.HK", "BYD Co (HK)"),
+        ("2차전지·배터리", "1772.HK", "Ganfeng Lithium"),
+        ("조선·해양", "0317.HK", "CSSC Offshore"),
+        ("방위산업", "2357.HK", "AviChina Industry"),
+        ("전력기기·원전", "1816.HK", "CGN Power"),
+        ("철강·비철금속", "2899.HK", "Zijin Mining (HK)"),
+        ("화학·정유", "0883.HK", "CNOOC (HK)"),
+        ("바이오·헬스케어", "2269.HK", "WuXi Biologics"),
+        ("은행·금융지주", "0005.HK", "HSBC Holdings"),
+        ("증권·보험", "1299.HK", "AIA Group"),
+        ("통신서비스", "0941.HK", "China Mobile (HK)"),
+        ("유틸리티·전력", "0002.HK", "CLP Holdings"),
+        ("음식료·필수소비", "0291.HK", "China Resources Beer"),
+        ("화장품·뷰티", "1910.HK", "Samsonite"),
+        ("엔터·미디어", "1024.HK", "Kuaishou Technology"),
+        ("해운·물류", "0316.HK", "Orient Overseas"),
+        ("건설·인프라", "0688.HK", "China Overseas Land"),
+        ("기계·로봇", "0669.HK", "Techtronic Industries"),
+        ("지주회사", "0001.HK", "CK Hutchison"),
+        ("소매·유통", "9988.HK", "Alibaba Group"),
+        ("제약·CDMO", "1177.HK", "Sino Biopharm"),
+        ("IT하드웨어·전자", "1810.HK", "Xiaomi Corp"),
+        ("게임", "9999.HK", "NetEase"),
+        ("항공·여행", "0293.HK", "Cathay Pacific"),
+        ("섬유·의류", "2020.HK", "ANTA Sports"),
+        ("제지·포장", "2689.HK", "Nine Dragons Paper"),
+        ("가전·디스플레이", "6690.HK", "Haier Smart Home (HK)"),
+        ("인프라·리츠", "0823.HK", "Link REIT"),
+    ],
+    "VN": [
+        ("반도체", "FPT.VN", "FPT Corp"),
+        ("AI·소프트웨어", "CMG.VN", "CMC Corp"),
+        ("자동차·모빌리티", "HHS.VN", "Hoang Huy Investment"),
+        ("2차전지·배터리", "PAC.VN", "Dry Cell & Storage Battery"),
+        ("조선·해양", "PVS.VN", "PetroVietnam Tech Services"),
+        ("방위산업", "VEA.VN", "Vietnam Engine & Agri"),
+        ("전력기기·원전", "GEX.VN", "GELEX Group"),
+        ("철강·비철금속", "HPG.VN", "Hoa Phat Group"),
+        ("화학·정유", "GAS.VN", "PetroVietnam Gas"),
+        ("바이오·헬스케어", "DHG.VN", "DHG Pharmaceutical"),
+        ("은행·금융지주", "VCB.VN", "Vietcombank"),
+        ("증권·보험", "SSI.VN", "SSI Securities"),
+        ("통신서비스", "CTR.VN", "Viettel Construction"),
+        ("유틸리티·전력", "POW.VN", "PetroVietnam Power"),
+        ("음식료·필수소비", "VNM.VN", "Vinamilk"),
+        ("화장품·뷰티", "PNJ.VN", "Phu Nhuan Jewelry"),
+        ("엔터·미디어", "YEG.VN", "Yeah1 Group"),
+        ("해운·물류", "GMD.VN", "Gemadept Corp"),
+        ("건설·인프라", "VCG.VN", "Vinaconex"),
+        ("기계·로봇", "REE.VN", "REE Corp"),
+        ("지주회사", "VIC.VN", "Vingroup"),
+        ("소매·유통", "MWG.VN", "Mobile World Inv"),
+        ("제약·CDMO", "IMP.VN", "Imexpharm"),
+        ("IT하드웨어·전자", "DGW.VN", "Digiworld Corp"),
+        ("게임", "VNZ.VN", "VNG Corp"),
+        ("항공·여행", "HVN.VN", "Vietnam Airlines"),
+        ("섬유·의류", "TCM.VN", "Thanh Cong Textile"),
+        ("제지·포장", "DHC.VN", "Dong Hai Ben Tre"),
+        ("가전·디스플레이", "RAL.VN", "Rang Dong Light Source"),
+        ("인프라·리츠", "VHM.VN", "Vinhomes"),
+    ],
+    "IN": [
+        ("반도체", "TATAELXSI.NS", "Tata Elxsi"),
+        ("AI·소프트웨어", "TCS.NS", "Tata Consultancy"),
+        ("자동차·모빌리티", "M&M.NS", "Mahindra & Mahindra"),
+        ("2차전지·배터리", "EXIDEIND.NS", "Exide Industries"),
+        ("조선·해양", "MAZDOCK.NS", "Mazagon Dock Shipbuilders"),
+        ("방위산업", "HAL.NS", "Hindustan Aeronautics"),
+        ("전력기기·원전", "SIEMENS.NS", "Siemens India"),
+        ("철강·비철금속", "TATASTEEL.NS", "Tata Steel"),
+        ("화학·정유", "RELIANCE.NS", "Reliance Industries"),
+        ("바이오·헬스케어", "SUNPHARMA.NS", "Sun Pharma"),
+        ("은행·금융지주", "HDFCBANK.NS", "HDFC Bank"),
+        ("증권·보험", "LICI.NS", "Life Insurance Corp"),
+        ("통신서비스", "BHARTIARTL.NS", "Bharti Airtel"),
+        ("유틸리티·전력", "NTPC.NS", "NTPC Ltd"),
+        ("음식료·필수소비", "HINDUNILVR.NS", "Hindustan Unilever"),
+        ("화장품·뷰티", "TITAN.NS", "Titan Company"),
+        ("엔터·미디어", "ZEEL.NS", "Zee Entertainment"),
+        ("해운·물류", "ADANIPORTS.NS", "Adani Ports"),
+        ("건설·인프라", "LT.NS", "Larsen & Toubro"),
+        ("기계·로봇", "ABB.NS", "ABB India"),
+        ("지주회사", "BAJAJFINSV.NS", "Bajaj Finserv"),
+        ("소매·유통", "DMART.NS", "Avenue Supermarts"),
+        ("제약·CDMO", "DIVISLAB.NS", "Divi's Laboratories"),
+        ("IT하드웨어·전자", "DIXON.NS", "Dixon Technologies"),
+        ("게임", "NAZARA.NS", "Nazara Technologies"),
+        ("항공·여행", "INDIGO.NS", "InterGlobe Aviation"),
+        ("섬유·의류", "PAGEIND.NS", "Page Industries"),
+        ("제지·포장", "JKPAPER.NS", "JK Paper"),
+        ("가전·디스플레이", "HAVELLS.NS", "Havells India"),
+        ("인프라·리츠", "DLF.NS", "DLF Ltd"),
+    ],
+}
 
 POSITIVE_TRIGGERS = ("배당", "공개매수", "소각", "자기주식", "기업가치제고", "대량보유", "최대주주변경", "단일판매")
 RED_FLAG_WORDS    = ("유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자", "상장폐지", "관리종목", "회생", "파산", "자기주식처분")
@@ -89,7 +349,7 @@ def get_session():
     if sess is None:
         sess = requests.Session()
         retry = Retry(total=2, backoff_factor=0.4, status_forcelist=[429, 500, 502, 503, 504])
-        adapter = HTTPAdapter(max_retries=retry, pool_connections=10, pool_maxsize=10)
+        adapter = HTTPAdapter(max_retries=retry, pool_connections=12, pool_maxsize=12)
         sess.mount("https://", adapter)
         sess.mount("http://", adapter)
         _thread_local.session = sess
@@ -120,7 +380,6 @@ def load_dividend_watchlist(filepath="dividend_growth_watchlist.json"):
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict):
-            # 스키마 v2.0 ("stocks") 및 구버전 ("watchlist") 모두 호환 지원
             items = data.get("stocks") or data.get("watchlist") or []
             if items:
                 return items, data.get("schema_version", "2.0")
@@ -237,7 +496,6 @@ def fetch_yf_metrics(yf_ticker, is_etf=False):
                 if roe_val is not None and -100 <= roe_val <= 150:
                     out["roe_pct"] = roe_val
 
-        # 배당수익률 단위 혼선 및 특수분배 착시(VNM 23% 등) 원천 차단
         cand_dy = None
         div_rate = inf.get("dividendRate")
         t_dy = inf.get("trailingAnnualDividendYield")
@@ -286,7 +544,7 @@ def fetch_dart_disclosures(corp_code, bgn_de=D30_STR, page_count=15):
     return items
 
 # ==============================================================================
-# 6. 코어/관찰 + 10개 권역 대표 ETF + 배당성장 Top 10 + 한·미 신규 레이더
+# 6. 코어/관찰 + 10개 권역 ETF + 8개국 30업종 시총 대표주 + 배당성장 Top 10 + 일/주/월 레이더
 # ==============================================================================
 def collect_core_and_watch(code_to_corp):
     def _fetch_core_watch(item):
@@ -334,6 +592,121 @@ def collect_region_etfs():
         }
     with ThreadPoolExecutor(max_workers=6) as ex:
         return list(ex.map(_fetch_region_etf, REGION_ETFS))
+
+def collect_country_sector_leaders():
+    """8개국(KR, US, CN, JP, TW, HK, VN, IN) x 30개 업종 시가총액 대표 1종목(총 240종목) 수집 및 추세 요약"""
+    tasks = []
+    for country, rows in COUNTRY_SECTOR_LEADERS.items():
+        for sector, yf_tkr, name in rows:
+            tasks.append((country, sector, yf_tkr, name))
+
+    unique_tickers = list({t[2] for t in tasks})
+    hist_cache = {}
+    try:
+        dl = yf.download(
+            tickers=unique_tickers,
+            period="7mo",
+            interval="1d",
+            group_by="ticker",
+            auto_adjust=True,
+            progress=False,
+            threads=True,
+        )
+        if dl is not None and not dl.empty:
+            for tkr in unique_tickers:
+                try:
+                    sub = dl[tkr] if tkr in dl.columns.get_level_values(0) else None
+                    if sub is not None and "Close" in sub:
+                        closes = sub["Close"].dropna()
+                        if len(closes) >= 1:
+                            p_now = safe_round(closes.iloc[-1], 2)
+                            r_1d = safe_round((closes.iloc[-1] / closes.iloc[-2] - 1) * 100, 2) if len(closes) >= 2 and closes.iloc[-2] > 0 else None
+                            r_1m = safe_round((closes.iloc[-1] / closes.iloc[-22] - 1) * 100, 2) if len(closes) >= 22 and closes.iloc[-22] > 0 else None
+                            r_6m = safe_round((closes.iloc[-1] / closes.iloc[-126] - 1) * 100, 2) if len(closes) >= 126 and closes.iloc[-126] > 0 else (
+                                safe_round((closes.iloc[-1] / closes.iloc[0] - 1) * 100, 2) if len(closes) >= 90 and closes.iloc[0] > 0 else None
+                            )
+                            hist_cache[tkr] = {"price": p_now, "chg_1d_pct": r_1d, "ret_1m_pct": r_1m, "ret_6m_pct": r_6m}
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    missing_tickers = [t for t in unique_tickers if t not in hist_cache or hist_cache[t].get("price") is None]
+    if missing_tickers:
+        def _fb_one(tkr):
+            m = fetch_yf_metrics(tkr, is_etf=True)
+            return tkr, {"price": m["price"], "chg_1d_pct": m["chg_1d_pct"], "ret_1m_pct": m["ret_1m_pct"], "ret_6m_pct": m["ret_6m_pct"]}
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            for tkr, res in ex.map(_fb_one, missing_tickers):
+                hist_cache[tkr] = res
+
+    by_country = {c: [] for c in COUNTRY_SECTOR_LEADERS}
+    by_sector = {}
+    for country, sector, yf_tkr, name in tasks:
+        m = hist_cache.get(yf_tkr, {})
+        r1m = m.get("ret_1m_pct")
+        r6m = m.get("ret_6m_pct")
+        trend = "상승추세" if (r1m is not None and r6m is not None and r1m > 0 and r6m > 0) else (
+            "단기반등" if (r1m is not None and r1m > 0) else (
+                "조정국면" if (r1m is not None and r1m < 0 and (r6m is None or r6m >= 0)) else (
+                    "하락추세" if (r1m is not None and r1m < 0) else "N/A"
+                )
+            )
+        )
+        rec = {
+            "country": country,
+            "sector": sector,
+            "ticker": yf_tkr,
+            "name": name,
+            "price": m.get("price"),
+            "chg_1d_pct": m.get("chg_1d_pct"),
+            "ret_1m_pct": r1m,
+            "ret_6m_pct": r6m,
+            "trend": trend,
+        }
+        by_country[country].append(rec)
+        by_sector.setdefault(sector, []).append(rec)
+
+    country_summaries = []
+    for country, rows in by_country.items():
+        valid_1m = [r["ret_1m_pct"] for r in rows if r["ret_1m_pct"] is not None]
+        valid_6m = [r["ret_6m_pct"] for r in rows if r["ret_6m_pct"] is not None]
+        sorted_1m = sorted([r for r in rows if r["ret_1m_pct"] is not None], key=lambda x: x["ret_1m_pct"], reverse=True)
+        country_summaries.append({
+            "country": country,
+            "total_sectors": len(rows),
+            "priced_count": sum(1 for r in rows if r["price"] is not None),
+            "up_1m_count": sum(1 for v in valid_1m if v > 0),
+            "avg_1m_pct": safe_round(sum(valid_1m) / len(valid_1m), 2) if valid_1m else None,
+            "avg_6m_pct": safe_round(sum(valid_6m) / len(valid_6m), 2) if valid_6m else None,
+            "top3_1m": [{"sector": r["sector"], "name": r["name"], "ticker": r["ticker"], "ret_1m_pct": r["ret_1m_pct"], "ret_6m_pct": r["ret_6m_pct"]} for r in sorted_1m[:3]],
+            "bottom3_1m": [{"sector": r["sector"], "name": r["name"], "ticker": r["ticker"], "ret_1m_pct": r["ret_1m_pct"], "ret_6m_pct": r["ret_6m_pct"]} for r in sorted_1m[-3:]],
+        })
+
+    sector_matrix = []
+    for sector, rows in by_sector.items():
+        valid_1m = [r["ret_1m_pct"] for r in rows if r["ret_1m_pct"] is not None]
+        valid_6m = [r["ret_6m_pct"] for r in rows if r["ret_6m_pct"] is not None]
+        best_c = max([r for r in rows if r["ret_1m_pct"] is not None], key=lambda x: x["ret_1m_pct"], default=None)
+        leaders_by_cc = {
+            r["country"]: f"{r['name']}({r['ret_1m_pct']:+.1f}%)" if r["ret_1m_pct"] is not None else f"{r['name']}(N/A)"
+            for r in rows
+        }
+        sector_matrix.append({
+            "sector": sector,
+            "global_avg_1m_pct": safe_round(sum(valid_1m) / len(valid_1m), 2) if valid_1m else None,
+            "global_avg_6m_pct": safe_round(sum(valid_6m) / len(valid_6m), 2) if valid_6m else None,
+            "strongest_market": f"{best_c['country']} {best_c['name']} ({best_c['ret_1m_pct']:+.1f}%)" if best_c else "N/A",
+            "leaders_1m": leaders_by_cc,
+        })
+    sector_matrix.sort(key=lambda x: (x["global_avg_1m_pct"] is not None, x["global_avg_1m_pct"] or -999), reverse=True)
+
+    return {
+        "meta": {"countries": 8, "sectors_per_country": 30, "total_leaders": len(tasks)},
+        "country_summaries": country_summaries,
+        "sector_matrix_30": sector_matrix,
+        "full_leaders_by_country": by_country,
+    }
 
 def build_dividend_top10(watchlist, code_to_corp):
     kr_yf_map = {}
@@ -437,7 +810,6 @@ def build_dividend_top10(watchlist, code_to_corp):
         pbr, per, dy, roe = cm.get("pbr"), cm.get("per"), cm.get("div_yield_pct"), cm.get("roe_pct")
         prof = g.get("eval_profile", "")
 
-        # 프로파일별 정량 채점 (기본 100점 + 우선주 가산 10점 - RedFlag 감점)
         if prof in ("FINANCIAL", "HOLDCO_ASSET"):
             s_pbr = 22.0 if (pbr and pbr <= 0.35) else (19.0 if (pbr and pbr <= 0.50) else (15.0 if (pbr and pbr <= 0.75) else (10.0 if (pbr and pbr <= 1.00) else 5.0)))
             s_per = 15.0 if (per and per <= 6.0) else (12.0 if (per and per <= 9.0) else (9.0 if (per and per <= 13.0) else (6.0 if (per and per <= 18.0) else 3.0)))
@@ -480,55 +852,135 @@ def build_dividend_top10(watchlist, code_to_corp):
     scored.sort(key=lambda x: x["final_score"], reverse=True)
     return scored[:10], len(watchlist), len(grouped)
 
+def _classify_trigger_weight(report_nm):
+    if any(k in report_nm for k in ("공개매수", "소각", "기업가치제고")):
+        return 4, "자사주소각/밸류업/공개매수 (4점)"
+    if "대량보유" in report_nm or "최대주주변경" in report_nm:
+        return 3, "지분변동/행동주의/최대주주 (3점)"
+    if "배당" in report_nm or "자기주식" in report_nm:
+        return 3, "배당/자사주취득 (3점)"
+    return 2, "대규모수주/단일판매 (2점)"
+
 def scan_kr_new_radar(excluded_codes):
+    """최근 30일 DART 공시를 스캔하되 일간(당일)/주간(7일)/월간(30일) 단위로 분리하고 레퍼런스·근거를 명시"""
     radar_map = {}
     sess = get_session()
-    for page in range(1, 7):
+    for page in range(1, 16):
         try:
             res = sess.get(f"{DART_API_BASE}/list.json", params={
-                "crtfc_key": DART_API_KEY, "bgn_de": D7_STR, "end_de": TODAY_STR,
+                "crtfc_key": DART_API_KEY, "bgn_de": D30_STR, "end_de": TODAY_STR,
                 "page_no": page, "page_count": 100
             }, timeout=12).json()
             if res.get("status") != "000":
                 break
-            for d in (res.get("list") or []):
+            rows = res.get("list") or []
+            if not rows:
+                break
+            for d in rows:
                 sc = (d.get("stock_code") or "").strip()
                 cname = (d.get("corp_name") or "").strip()
-                if len(sc) != 6 or sc in excluded_codes or "스팩" in cname:
+                if len(sc) != 6 or sc in excluded_codes or "스팩" in cname or "리츠" in cname:
                     continue
                 rnm = (d.get("report_nm") or "").strip()
                 rdt = (d.get("rcept_dt") or "").strip()
                 rno = (d.get("rcept_no") or "").strip()
-                if any(w in rnm for w in POSITIVE_TRIGGERS) and not any(w in rnm for w in RED_FLAG_WORDS):
-                    entry = radar_map.setdefault(sc, {
-                        "ticker": sc, "name": cname, "events": [],
-                        "daily_cnt": 0, "weekly_cnt": 0, "score": 0
+
+                entry = radar_map.setdefault(sc, {
+                    "ticker": sc,
+                    "name": cname,
+                    "pos_events": [],
+                    "red_flags": [],
+                })
+
+                if any(w in rnm for w in RED_FLAG_WORDS):
+                    entry["red_flags"].append({
+                        "date": rdt,
+                        "title": rnm,
+                        "doc_id": rno,
+                        "url": f"{DART_VIEW_BASE}{rno}",
                     })
-                    entry["events"].append({"date": rdt, "title": rnm, "doc_id": rno})
-                    entry["weekly_cnt"] += 1
-                    w_pts = 4 if any(k in rnm for k in ("공개매수", "소각", "기업가치제고")) else (3 if "대량보유" in rnm else 2)
-                    if rdt == TODAY_STR:
-                        entry["daily_cnt"] += 1
-                        entry["score"] += w_pts * 2
-                    else:
-                        entry["score"] += w_pts
+                    continue
+
+                if any(w in rnm for w in POSITIVE_TRIGGERS):
+                    pts, category_label = _classify_trigger_weight(rnm)
+                    entry["pos_events"].append({
+                        "date": rdt,
+                        "title": rnm,
+                        "doc_id": rno,
+                        "url": f"{DART_VIEW_BASE}{rno}",
+                        "pts": pts,
+                        "category": category_label,
+                    })
         except Exception:
             break
 
-    hits = list(radar_map.values())
-    daily_top = sorted([x for x in hits if x["daily_cnt"] > 0], key=lambda x: x["score"], reverse=True)[:5]
-    weekly_top = sorted(hits, key=lambda x: (x["score"], x["weekly_cnt"]), reverse=True)[:5]
+    # 기간별(일간/주간/월간) 독립 집계 및 도출 근거 생성 (악성 Red Flag 1건이라도 있으면 제외)
+    daily_list, weekly_list, monthly_list = [], [], []
+    for sc, item in radar_map.items():
+        if item["red_flags"] or not item["pos_events"]:
+            continue
+        ev_sorted = sorted(item["pos_events"], key=lambda e: e["date"], reverse=True)
+
+        ev_daily = [e for e in ev_sorted if e["date"] == TODAY_STR]
+        ev_weekly = [e for e in ev_sorted if e["date"] >= D7_STR]
+        ev_monthly = [e for e in ev_sorted if e["date"] >= D30_STR]
+
+        if ev_daily:
+            d_score = sum(e["pts"] for e in ev_daily)
+            daily_list.append({
+                "horizon": "일간 (Daily: 당일)",
+                "ticker": sc,
+                "name": item["name"],
+                "score": d_score,
+                "event_count": len(ev_daily),
+                "rationale": f"금일({TODAY_STR}) 핵심 트리거 {len(ev_daily)}건 발생 ({', '.join(dict.fromkeys(e['category'] for e in ev_daily))})",
+                "references": ev_daily[:3],
+            })
+
+        if ev_weekly:
+            w_score = sum(e["pts"] for e in ev_weekly)
+            active_days = len({e["date"] for e in ev_weekly})
+            weekly_list.append({
+                "horizon": "주간 (Weekly: 최근 7일)",
+                "ticker": sc,
+                "name": item["name"],
+                "score": w_score,
+                "event_count": len(ev_weekly),
+                "rationale": f"최근 7일({D7_STR}~{TODAY_STR}) {active_days}거래일간 누적 {len(ev_weekly)}건 공시 ({', '.join(dict.fromkeys(e['category'] for e in ev_weekly))})",
+                "references": ev_weekly[:3],
+            })
+
+        if ev_monthly:
+            m_score = sum(e["pts"] for e in ev_monthly)
+            active_days_m = len({e["date"] for e in ev_monthly})
+            monthly_list.append({
+                "horizon": "월간 (Monthly: 최근 30일)",
+                "ticker": sc,
+                "name": item["name"],
+                "score": m_score,
+                "event_count": len(ev_monthly),
+                "rationale": f"최근 30일({D30_STR}~{TODAY_STR}) {active_days_m}거래일간 반복 트리거 {len(ev_monthly)}건 ({', '.join(dict.fromkeys(e['category'] for e in ev_monthly))})",
+                "references": ev_monthly[:3],
+            })
+
+    daily_top = sorted(daily_list, key=lambda x: (x["score"], x["event_count"]), reverse=True)[:5]
+    weekly_top = sorted(weekly_list, key=lambda x: (x["score"], x["event_count"]), reverse=True)[:5]
+    monthly_top = sorted(monthly_list, key=lambda x: (x["score"], x["event_count"]), reverse=True)[:5]
 
     enriched = {}
-    for grp in (daily_top, weekly_top):
+    for grp in (daily_top, weekly_top, monthly_top):
         for it in grp:
             sc = it["ticker"]
             if sc not in enriched:
                 enriched[sc] = fetch_kr_realtime(sc)
             it["metrics"] = enriched[sc]
-            it["events"].sort(key=lambda e: e["date"], reverse=True)
-            it["events"] = it["events"][:3]
-    return {"daily": daily_top, "weekly": weekly_top}
+
+    return {
+        "scan_window": {"daily": TODAY_STR, "weekly": f"{D7_STR}~{TODAY_STR}", "monthly": f"{D30_STR}~{TODAY_STR}"},
+        "daily": daily_top,
+        "weekly": weekly_top,
+        "monthly": monthly_top,
+    }
 
 def extract_us_ticker(src):
     tickers = src.get("tickers") or []
@@ -541,39 +993,55 @@ def extract_us_ticker(src):
     return ""
 
 def scan_us_new_radar(excluded_tickers):
-    us_hits = {}
-    sess = get_session()
-    try:
-        resp = sess.get(SEC_SEARCH_URL, params={
-            "q": '"tender offer" OR "activist" OR "share repurchase"',
-            "forms": "SC 13D,SC TO-T",
-            "dateRange": "custom",
-            "startdt": D7_DASH,
-            "enddt": TODAY_DASH,
-        }, headers=SEC_HEADERS, timeout=12).json()
-        for h in ((resp.get("hits") or {}).get("hits") or [])[:20]:
-            src = h.get("_source") or {}
-            tkr = extract_us_ticker(src)
-            if not tkr or tkr in excluded_tickers or tkr in us_hits or len(us_hits) >= 3:
-                continue
-            names = src.get("display_names") or [tkr]
-            yf_m = fetch_yf_metrics(tkr)
-            us_hits[tkr] = {
-                "ticker": tkr,
-                "name": str(names[0]).split("(")[0].strip(),
-                "form": src.get("form", ""),
-                "filed_at": src.get("file_date", ""),
-                "doc_id": src.get("adsh", ""),
-                "metrics": {
-                    "price": yf_m["price"],
-                    "per": yf_m["per"],
-                    "pbr": yf_m["pbr"],
-                    "div_yield_pct": yf_m["div_yield_pct"],
+    """미국 SEC EDGAR 주간(7일) / 월간(30일) 특이공시(SC 13D, SC TO-T) 및 레퍼런스 추출"""
+    def _query_sec(start_dash, horizon_label, limit=3):
+        hits_map = {}
+        sess = get_session()
+        try:
+            resp = sess.get(SEC_SEARCH_URL, params={
+                "q": '"tender offer" OR "activist" OR "share repurchase"',
+                "forms": "SC 13D,SC TO-T",
+                "dateRange": "custom",
+                "startdt": start_dash,
+                "enddt": TODAY_DASH,
+            }, headers=SEC_HEADERS, timeout=12).json()
+            for h in ((resp.get("hits") or {}).get("hits") or [])[:25]:
+                src = h.get("_source") or {}
+                tkr = extract_us_ticker(src)
+                if not tkr or tkr in excluded_tickers or tkr in hits_map or len(hits_map) >= limit:
+                    continue
+                names = src.get("display_names") or [tkr]
+                form_type = src.get("form", "")
+                filed_at = src.get("file_date", "")
+                adsh = src.get("adsh", "")
+                yf_m = fetch_yf_metrics(tkr)
+                rationale = (
+                    f"SEC {form_type} 공시 제출({filed_at}): "
+                    + ("공개매수(Tender Offer) 트리거" if "TO-T" in form_type else "5% 이상 행동주의/대량지분(SC 13D) 취득")
+                )
+                hits_map[tkr] = {
+                    "horizon": horizon_label,
+                    "ticker": tkr,
+                    "name": str(names[0]).split("(")[0].strip(),
+                    "form": form_type,
+                    "filed_at": filed_at,
+                    "doc_id": adsh,
+                    "rationale": rationale,
+                    "metrics": {
+                        "price": yf_m["price"],
+                        "per": yf_m["per"],
+                        "pbr": yf_m["pbr"],
+                        "div_yield_pct": yf_m["div_yield_pct"],
+                    }
                 }
-            }
-    except Exception:
-        pass
-    return list(us_hits.values())
+        except Exception:
+            pass
+        return list(hits_map.values())
+
+    return {
+        "weekly": _query_sec(D7_DASH, "주간 (Weekly: 최근 7일)", limit=3),
+        "monthly": _query_sec(D30_DASH, "월간 (Monthly: 최근 30일)", limit=3),
+    }
 
 # ==============================================================================
 # 7. Gemini 다중 모델 폴백 라우터 + Google Docs + 네이버 메일 + 리포트 백업
@@ -588,20 +1056,32 @@ def generate_ai_report(payload):
 [엄격한 작성 원칙]:
 1. 절대 투자금액(원화/외화 평가액·주수)은 일절 표기하지 말고, 상대 비중(%)·멀티플(PER/PBR)·배당률(%)·수익률(%) 기준으로만 작성하라.
 2. 원장에 없는 수치는 절대 추정하지 말고 'N/A'로 표기하라.
-3. 각 나라 대표종목 5선(50종목)은 의도적으로 제외되었으므로 언급하지 말고, 10개 권역 대표 ETF 벤치마크만 간결하게 분석하라.
-4. 섹션 1(기존 유니버스 내부 특이사항)과 섹션 4(미편입 신규 레이더) 종목이 서로 중복되지 않도록 역할을 엄격히 분리하라.
+3. 섹션 1(기존 유니버스 내부 특이사항)과 섹션 4(미편입 신규 레이더) 종목이 서로 중복되지 않도록 역할을 엄격히 분리하라.
+4. 모든 신규 레이더 종목은 반드시 **도출 근거(rationale)**와 **공시 레퍼런스(`doc_id`, 접수일자, 공시명)**를 빠짐없이 명시하라.
 
 [기준 시각]: {NOW_KST}
 [실시간 정제 원장]:
 {json.dumps(payload, ensure_ascii=False, indent=2)}
 
-아래 4개 섹션 구조로 군더더기 없이 정밀하고 간결한 감사 브리핑을 작성하라:
-1. **[🚨 오늘의 핵심 공시 & Red Flag 긴급 점검]**: 코어 4종목·지정 관찰 4종목·배당성장 유니버스 내부에서 발생한 금일(`{TODAY_STR}`) 공시 및 `RedFlag`만 간결히 요약. (없으면 "기존 유니버스 내 금일 신규 공시 및 악성 Red Flag 없음" 명시)
-2. **[코어 4종목 & 지정 관찰 4종목 정밀 점검표]**: 종목명(티커), 역할, 현재 비중(목표 밴드), 현재가·PER·PBR·배당률, 최신 공시(`doc_id` 및 일자), 실행 의견(유지/비중확대/관망)을 마크다운 표로 정리.
-3. **[글로벌 10개 권역 대표 ETF 매크로 비교 & 자산배분 코멘트]**: 10개 권역 ETF(EWY, SPY, EWJ, MCHI, EWT, EWH, VNM, INDA, ILF, ASEA)의 현재가·1D/1M/6M 수익률·PER·배당률 비교표 및 한국 저PBR 가치주 대비 상대 매력도 핵심 요약.
-4. **[배당성장주 정예 Top 10 & 한·미 신규 레이더]**:
-   - 배당성장주 통합 스코어 상위 10개 그룹 표 (시장/프로파일, 보통주·우선주 배당률 및 스프레드, 가산점, 최종점수, 특이사항)
-   - 미편입 신규 레이더: 한국 일간(Daily) Top 5, 최근 7일(Weekly) Top 5 및 미국 SEC 신규 포착 요약 (공시 `doc_id`, 현재가, PER/PBR/배당률 포함)
+아래 4개 섹션 구조로 군더더기 없이 정밀하고 체계적인 감사 브리핑을 작성하라:
+
+1. **[🚨 오늘의 핵심 공시 & Red Flag 긴급 점검]**
+   - 코어 4종목·지정 관찰 4종목·배당성장 유니버스 내부에서 발생한 금일(`{TODAY_STR}`) 공시 및 `RedFlag`만 간결히 요약. (없으면 "기존 유니버스 내 금일 신규 공시 및 악성 Red Flag 없음" 명시)
+
+2. **[코어 4종목 & 지정 관찰 4종목 정밀 점검표]**
+   - 종목명(티커), 역할, 현재 비중(목표 밴드), 현재가·PER·PBR·배당률, 최신 공시(`doc_id` 및 일자), 실행 의견(유지/비중확대/관망)을 마크다운 표로 정리.
+
+3. **[글로벌 10개 권역 ETF & 8개국 30개 업종 시총 대표주 추세 분석]**
+   - **(3-1) 10개 권역 대표 ETF 매크로 비교표**: EWY, SPY, EWJ, MCHI, EWT, EWH, VNM, INDA, ILF, ASEA의 현재가·1D/1M/6M 수익률·PER·배당률 비교.
+   - **(3-2) 8개 핵심국(KR, US, CN, JP, TW, HK, VN, IN) 업종 추세 요약표**: 국가별 30개 업종 대표주 중 1M 상승 업종 수, 평균 1M/6M 수익률, 강세 Top 3 업종(종목·수익률) 및 약세 Bottom 3 업종 요약.
+   - **(3-3) 30개 글로벌 업종별 대표기업 매트릭스 (전체 30개 업종 누락 금지)**:
+     반도체부터 인프라·리츠까지 30개 업종 전체를 마크다운 표로 정리하라. 컬럼: `업종 | 글로벌 평균(1M/6M) | 최강세 국가·대표주 | 한국 대표주(1M) | 미국 대표주(1M) | 주요 아시아(중·일·대·홍·베·인) 대표주 동향` 및 한국 저PBR 가치주 대비 업종별 시사점 코멘트.
+
+4. **[배당성장주 정예 Top 10 & 한·미 일간/주간/월간 신규 레이더]**
+   - **(4-1) 배당성장주 통합 스코어 상위 10개 그룹 표**: 시장/프로파일, 보통주·우선주 배당률 및 스프레드, 가산점, 최종점수, 특이사항.
+   - **(4-2) 미편입 신규 레이더 (일간 · 주간 · 월간 단위 및 근거/레퍼런스 명시)**:
+     - **한국 일간(Daily: 당일) Top 5**, **한국 주간(Weekly: 최근 7일) Top 5**, **한국 월간(Monthly: 최근 30일) Top 5**를 각각 구분하여 제시하고, 각 종목마다 `현재가 / PER / PBR / 배당률`, **`[도출 근거]`(점수 산정 사유)**, **`[공시 레퍼런스]`(일자 · 공시명 · doc_id)**를 명확히 기록하라.
+     - **미국 SEC 신규 포착 (주간 / 월간)** 요약 (폼 유형, 제출일, `doc_id`, 도출 근거, 현재가·멀티플 포함; 없으면 "포착 0건" 명시).
    - 마지막에 **[깐깐한 김이사 감사 총평]** 3문장 이내로 마무리.
 """
     last_err = None
@@ -633,7 +1113,6 @@ def generate_ai_report(payload):
     if res_text:
         return res_text
 
-    # 명시된 후보 모델이 모두 실패할 경우 현재 API 키에서 사용 가능한 Gemini 모델 자동 탐색
     try:
         discovered = [
             m.name for m in client.models.list()
@@ -662,7 +1141,7 @@ def save_local_artifacts(report_text, payload):
 def markdown_to_email_html(md_text):
     lines = md_text.splitlines()
     html_parts = [
-        '<html><body style="font-family: -apple-system, BlinkMacSystemFont, \'Malgun Gothic\', sans-serif; color: #1f2937; line-height: 1.6; max-width: 920px; margin: 0 auto; padding: 16px;">'
+        '<html><body style="font-family: -apple-system, BlinkMacSystemFont, \'Malgun Gothic\', sans-serif; color: #1f2937; line-height: 1.6; max-width: 980px; margin: 0 auto; padding: 16px;">'
     ]
     in_table = False
     table_rows = []
@@ -678,7 +1157,7 @@ def markdown_to_email_html(md_text):
         if not table_rows:
             in_table = False
             return
-        html_parts.append('<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px;">')
+        html_parts.append('<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 12.5px;">')
         for idx, row in enumerate(table_rows):
             cells = [c.strip() for c in row.strip("|").split("|")]
             if idx == 1 and all(re.match(r"^:?-{2,}:?$", c) for c in cells):
@@ -688,7 +1167,7 @@ def markdown_to_email_html(md_text):
             html_parts.append(f'<tr style="background:{bg};">')
             for c in cells:
                 c_html = _inline_fmt(c).replace("&lt;br&gt;", "<br>")
-                html_parts.append(f'<{tag} style="border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left;">{c_html}</{tag}>')
+                html_parts.append(f'<{tag} style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left;">{c_html}</{tag}>')
             html_parts.append("</tr>")
         html_parts.append("</table>")
         in_table = False
@@ -707,6 +1186,8 @@ def markdown_to_email_html(md_text):
             html_parts.append('<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;">')
         elif stripped.startswith("# "):
             html_parts.append(f'<h2 style="color:#0f172a;border-bottom:2px solid #0f172a;padding-bottom:6px;margin-top:18px;">{_inline_fmt(stripped[2:])}</h2>')
+        elif stripped.startswith("## "):
+            html_parts.append(f'<h3 style="color:#1e3a8a;margin-top:20px;margin-bottom:8px;">{_inline_fmt(stripped[3:])}</h3>')
         elif stripped.startswith("### "):
             html_parts.append(f'<h3 style="color:#1e3a8a;margin-top:20px;margin-bottom:8px;">{_inline_fmt(stripped[4:])}</h3>')
         elif stripped.startswith("#### "):
@@ -765,16 +1246,19 @@ def main():
     if not DART_API_KEY or not GEMINI_API_KEY:
         raise ValueError("GitHub Secrets에 DART_API_KEY와 GEMINI_API_KEY를 먼저 등록하세요.")
 
-    print(f"⏳ [1/4] 코어·관찰 8종목 및 10개 권역 대표 ETF 수집 중 ({NOW_KST})...")
+    print(f"⏳ [1/5] 코어·관찰 8종목 및 10개 권역 대표 ETF 수집 중 ({NOW_KST})...")
     code_to_corp = get_corp_map()
     core_watch = collect_core_and_watch(code_to_corp)
     region_etfs = collect_region_etfs()
 
+    print("⏳ [2/5] 8개 핵심국(KR·US·CN·JP·TW·HK·VN·IN) 30개 업종 시총 대표 240종목 추세 수집 중...")
+    sector_leaders = collect_country_sector_leaders()
+
     watchlist, schema_ver = load_dividend_watchlist()
-    print(f"⏳ [2/4] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...")
+    print(f"⏳ [3/5] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...")
     div_top10, total_tickers, total_groups = build_dividend_top10(watchlist, code_to_corp)
 
-    print("⏳ [3/4] 미편입 한·미 신규 특이공시 레이더 스캔 중...")
+    print("⏳ [4/5] 미편입 한·미 신규 특이공시 레이더(일간/주간/월간 + 레퍼런스) 스캔 중...")
     excluded_kr = set(CORE_WATCH_UNIVERSE.keys()) | {
         it["ticker"] for it in watchlist if it["market"] == "KR"
     } | {
@@ -786,9 +1270,17 @@ def main():
     kr_radar = scan_kr_new_radar(excluded_kr)
     us_radar = scan_us_new_radar(excluded_us)
 
-    payload = {
+    # AI 프롬프트 컨텍스트 최적화: 요약·매트릭스 중심 전달 (전체 240종목 원본은 JSON 원장에 백업)
+    sector_leaders_for_ai = {
+        "meta": sector_leaders["meta"],
+        "country_summaries": sector_leaders["country_summaries"],
+        "sector_matrix_30": sector_leaders["sector_matrix_30"],
+    }
+
+    payload_for_ai = {
         "core_and_watch_8": core_watch,
         "region_etfs_10": region_etfs,
+        "country_sector_leaders_240": sector_leaders_for_ai,
         "dividend_universe_meta": {
             "schema_version": schema_ver,
             "total_tickers": total_tickers,
@@ -798,16 +1290,19 @@ def main():
         "new_radar": {"kr": kr_radar, "us": us_radar},
     }
 
-    print("🧠 [4/4] AI 버크셔 & 깐깐한 김이사 정밀 슬림 리포트 생성 및 발송...")
-    report_body = generate_ai_report(payload)
+    full_ledger_backup = dict(payload_for_ai)
+    full_ledger_backup["country_sector_leaders_240_full"] = sector_leaders["full_leaders_by_country"]
+
+    print("🧠 [5/5] AI 버크셔 & 깐깐한 김이사 정밀 감사 리포트 생성 및 발송...")
+    report_body = generate_ai_report(payload_for_ai)
     final_report = (
-        f"# 📊 [AI 버크셔 정기 감사 브리핑] 코어·관찰 8종목 · 10개 권역 ETF · 배당성장 Top 10\n"
+        f"# 📊 [AI 버크셔 정기 감사 브리핑] 코어·관찰 8종목 · 10개 권역 ETF · 8개국 30업종 대표주 · 배당성장 Top 10\n"
         f"- **갱신 시각:** {NOW_KST}\n\n" + report_body
     )
 
-    save_local_artifacts(final_report, payload)
+    save_local_artifacts(final_report, full_ledger_backup)
     update_google_doc(GOOGLE_DOC_ID, final_report)
-    send_naver_email(f"[AI 버크셔 정밀감사] {NOW_DT.strftime('%m/%d %H:%M')} 포트폴리오·ETF·공시 브리핑", final_report)
+    send_naver_email(f"[AI 버크셔 정밀감사] {NOW_DT.strftime('%m/%d %H:%M')} 포트폴리오·30업종·공시 브리핑", final_report)
     print("\n" + "=" * 60 + "\n" + final_report)
 
 if __name__ == "__main__":
