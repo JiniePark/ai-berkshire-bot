@@ -1,14 +1,20 @@
-name: AI Berkshire 12-Hour Naver Mail & Notebook Audit
+name: AI Berkshire 12-Hour Naver Mail & Audit
 
 on:
   schedule:
-    # 매일 08:30 KST (23:30 UTC) 및 20:30 KST (11:30 UTC) — 12시간 간격 실행
-    - cron: '30 23,11 * * *'
+    # 화~토 08:30 KST (23:30 UTC Mon-Fri: 미국 정규장 마감 + 한국 개장 전 공시 반영)
+    - cron: '30 23 * * 1-5'
+    # 월~금 20:30 KST (11:30 UTC Mon-Fri: 한국·홍콩 정규장 마감 + 장후 DART 공시 반영)
+    - cron: '30 11 * * 1-5'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   run-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -19,7 +25,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install Dependencies
-        run: pip install requests yfinance google-genai google-api-python-client google-auth
+        run: pip install --upgrade pip && pip install requests yfinance google-genai google-api-python-client google-auth
 
       - name: Restore AI Berkshire Cache
         uses: actions/cache@v4
@@ -29,7 +35,7 @@ jobs:
           restore-keys: |
             ai-berkshire-cache-
 
-      - name: Run Global Berkshire Audit v4.0
+      - name: Run Global Berkshire Audit
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
