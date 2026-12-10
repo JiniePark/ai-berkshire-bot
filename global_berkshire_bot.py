@@ -1,38 +1,45 @@
-import os, io, re, json, time, math, zipfile, smtplib, argparse, requests
+import os, io, re, html, json, time, math, zipfile, smtplib, threading, requests
 import yfinance as yf
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from googleapiclient.discovery import build
 from google import genai
 from google.genai import types
 
 # ==============================================================================
-# 1. 환경 변수 및 API 설정 (GitHub Secrets 자동 연동)
+# 1. 환경변수 및 사용자 설정 (GitHub Secrets에서 자동 로드)
 # ==============================================================================
-DART_API_KEY = os.environ.get("DART_API_KEY", "").strip()
+DART_API_KEY   = os.environ.get("DART_API_KEY", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-GOOGLE_DOC_ID = os.environ.get("GOOGLE_DOC_ID", "").strip()
+GOOGLE_DOC_ID  = os.environ.get("GOOGLE_DOC_ID", "").strip()
 
-NAVER_EMAIL = os.environ.get("NAVER_EMAIL", "pakjuny@naver.com").strip()
+NAVER_EMAIL    = os.environ.get("NAVER_EMAIL", "pakjuny@naver.com").strip()
 NAVER_APP_PASS = os.environ.get("NAVER_APP_PASS", "").strip()
 RECEIVER_EMAIL = "pakjuny@naver.com"
-GCP_SA_JSON = os.environ.get("GCP_SA_JSON", "").strip()
+GCP_SA_JSON    = os.environ.get("GCP_SA_JSON", "").strip()
 
-DART_API_BASE = "https://opendart.fss.or.kr/api"
-DART_VIEW_BASE = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
-NAVER_M_BASE = "https://m.stock.naver.com/api/stock"
-SEC_SEARCH_URL = "https://efts.sec.gov/LATEST/search-index"
-SEC_RSS_BASE = "https://www.sec.gov/cgi-bin/browse-edgar"
+CACHE_DIR  = "cache"
+REPORT_DIR = "reports"
+
+# ==============================================================================
+# 2. API 엔드포인트 및 시간 설정 (복사·붙여넣기 줄바꿈 방지 분리 표기)
+# ==============================================================================
+DART_API_BASE     = "https://" + "opendart.fss.or.kr/api"
+DART_VIEW_BASE    = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
+NAVER_M_BASE      = "https://" + "m.stock.naver.com/api/stock"
+SEC_SEARCH_URL    = "https://" + "efts.sec.gov/LATEST/search-index"
+SEC_TICKERS_URL   = "https://" + "www.sec.gov/files/company_tickers.json"
+SEC_ARCHIVE_BASE  = "https://" + "www.sec.gov/Archives/edgar/data"
 
 SEC_HEADERS = {
-    "User-Agent": "GlobalBerkshireAudit/4.2 (contact: pakjuny@naver.com)",
-    "Accept-Encoding": "gzip, deflate",
-    "Accept": "application/json, text/xml, application/atom+xml, */*",
+    "User-Agent": "GlobalBerkshireAudit/4.2 (pakjuny@naver.com)",
+    "Accept": "application/json",
 }
-
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -41,822 +48,1405 @@ D7_STR = (NOW_DT - timedelta(days=7)).strftime("%Y%m%d")
 D30_STR = (NOW_DT - timedelta(days=30)).strftime("%Y%m%d")
 D90_STR = (NOW_DT - timedelta(days=90)).strftime("%Y%m%d")
 TODAY_DASH = NOW_DT.strftime("%Y-%m-%d")
+D2_DASH = (NOW_DT - timedelta(days=2)).strftime("%Y-%m-%d")
+D7_DASH = (NOW_DT - timedelta(days=7)).strftime("%Y-%m-%d")
+D30_DASH = (NOW_DT - timedelta(days=30)).strftime("%Y-%m-%d")
 
-# 미국 동부시간 시차(14시간) 보정용 날짜 창
-US_DAILY_START_DASH = (NOW_DT - timedelta(days=2)).strftime("%Y-%m-%d")
-US_D7_DASH = (NOW_DT - timedelta(days=8)).strftime("%Y-%m-%d")
-US_D30_DASH = (NOW_DT - timedelta(days=31)).strftime("%Y-%m-%d")
+def get_run_session_label(dt_kst):
+    """하루 4회(07:30 / 13:30 / 19:30 / 01:30 KST) 실행 회차 및 시장 세션 자동 판별"""
+    h = dt_kst.hour
+    if 5 <= h < 11:
+        return "1회차·07:30 미장마감/국장개장전"
+    elif 11 <= h < 17:
+        return "2회차·13:30 아시아장중/DART중간"
+    elif 17 <= h < 23:
+        return "3회차·19:30 국장마감/장후공시집중"
+    else:
+        return "4회차·01:30 미장장중/SEC실시간"
 
-GEMINI_MODEL_CANDIDATES = [
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-]
+RUN_SESSION_LABEL = get_run_session_label(NOW_DT)
 
 # ==============================================================================
-# 2. 유니버스 정의: [축 1] 코어·관찰 8종목 & [축 2] 글로벌 6개국 주요 5선(30종목)
+# 3. 마스터 유니버스 정의
 # ==============================================================================
-CORE_AND_WATCHLIST = {
-    "016590": {"name": "신대양제지", "market": "KR", "role": "코어 보유 (현행 28.8% | 목표 25~29%)", "track": "공개매수/소각잠재", "target_price": None},
-    "111710": {"name": "남화산업", "market": "KR", "role": "코어 1순위 (현행 29.7% | 목표 24~30%)", "track": "고배당+소액상폐", "target_price": None},
-    "028100": {"name": "동아지질", "market": "KR", "role": "코어 2순위 (현행 23.7% | 목표 21~24%)", "track": "PEF회수+소각실행", "target_price": None},
-    "007700": {"name": "F&F홀딩스", "market": "KR", "role": "코어 3순위 (현행 17.8% | 목표 18~20%)", "track": "매도청구+배당성장", "target_price": 17290},
-    "078000": {"name": "텔코웨어", "market": "KR", "role": "지정 관찰 (목표 밴드 0~5%)", "track": "배당성장+자사주상폐", "target_price": None},
-    "036560": {"name": "KZ정밀", "market": "KR", "role": "지정 관찰 (목표 밴드 0~5%)", "track": "자산가치+배당성장", "target_price": None},
-    "015360": {"name": "INVENI", "market": "KR", "role": "지정 관찰 (목표 밴드 0~5%)", "track": "지주밸류업+배당성장", "target_price": None},
-    "036530": {"name": "SNT홀딩스", "market": "KR", "role": "지정 관찰 (목표 밴드 0~5%)", "track": "고배당성장+자사주소각", "target_price": None},
+CORE_WATCH_UNIVERSE = {
+    # [코어 보유 4종목: 합계 100.0%]
+    "016590": {"name": "신대양제지", "yf_ticker": "016590.KS", "group": "코어 보유",   "weight_band": "28.8% (목표 25~29%)", "track": "저PBR자산+소각잠재"},
+    "111710": {"name": "남화산업",   "yf_ticker": "111710.KQ", "group": "코어 1순위",  "weight_band": "29.7% (목표 24~30%)", "track": "고배당+무차입순현금"},
+    "028100": {"name": "동아지질",   "yf_ticker": "028100.KS", "group": "코어 2순위",  "weight_band": "23.7% (목표 21~24%)", "track": "PEF회수+자사주소각"},
+    "007700": {"name": "F&F홀딩스",  "yf_ticker": "007700.KS", "group": "코어 3순위",  "weight_band": "17.8% (목표 18~20%)", "track": "주주환원60%+저평가"},
+
+    # [지정 관찰 4종목: 목표 밴드 각 0~5%]
+    "078000": {"name": "텔코웨어",   "yf_ticker": "078000.KS", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "배당성장+자사주상폐"},
+    "036560": {"name": "KZ정밀",     "yf_ticker": "036560.KQ", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "고배당8%+배당성향40%"},
+    "015360": {"name": "INVENI",     "yf_ticker": "015360.KS", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "고배당8%+지배구조개선"},
+    "036530": {"name": "SNT홀딩스",  "yf_ticker": "036530.KS", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "배당성장+자사주신탁"},
 }
 
-GLOBAL_BENCHMARKS_30 = [
-    # 한국 (5)
-    {"country": "KR", "ticker": "005930.KS", "code": "005930", "name": "삼성전자", "sector": "반도체/AI"},
-    {"country": "KR", "ticker": "000660.KS", "code": "000660", "name": "SK하이닉스", "sector": "반도체/AI"},
-    {"country": "KR", "ticker": "005380.KS", "code": "005380", "name": "현대차", "sector": "자동차/로봇"},
-    {"country": "KR", "ticker": "329180.KS", "code": "329180", "name": "HD현대중공업", "sector": "조선/방산"},
-    {"country": "KR", "ticker": "267260.KS", "code": "267260", "name": "HD현대일렉트릭", "sector": "전력기기"},
-    # 미국 (5)
-    {"country": "US", "ticker": "AAPL", "code": "AAPL", "name": "애플", "sector": "빅테크/AI"},
-    {"country": "US", "ticker": "NVDA", "code": "NVDA", "name": "엔비디아", "sector": "AI반도체"},
-    {"country": "US", "ticker": "TSLA", "code": "TSLA", "name": "테슬라", "sector": "모빌리티/로봇"},
-    {"country": "US", "ticker": "GOOGL", "code": "GOOGL", "name": "알파벳", "sector": "AI/클라우드"},
-    {"country": "US", "ticker": "CAT", "code": "CAT", "name": "캐터필러", "sector": "인프라/중공업"},
-    # 일본 (5)
-    {"country": "JP", "ticker": "8035.T", "code": "8035.T", "name": "도쿄일렉트론", "sector": "반도체장비"},
-    {"country": "JP", "ticker": "6857.T", "code": "6857.T", "name": "어드밴테스트", "sector": "반도체테스트"},
-    {"country": "JP", "ticker": "7203.T", "code": "7203.T", "name": "도요타", "sector": "자동차"},
-    {"country": "JP", "ticker": "7011.T", "code": "7011.T", "name": "미쓰비시중공업", "sector": "중공업/방산"},
-    {"country": "JP", "ticker": "6501.T", "code": "6501.T", "name": "히타치", "sector": "전력인프라/IT"},
-    # 중국 본토 (5)
-    {"country": "CN", "ticker": "688981.SS", "code": "688981.SS", "name": "SMIC", "sector": "파운드리"},
-    {"country": "CN", "ticker": "002371.SZ", "code": "002371.SZ", "name": "NAURA", "sector": "반도체장비"},
-    {"country": "CN", "ticker": "002594.SZ", "code": "002594.SZ", "name": "BYD", "sector": "전기차/배터리"},
-    {"country": "CN", "ticker": "600150.SS", "code": "600150.SS", "name": "중국선박공업", "sector": "조선"},
-    {"country": "CN", "ticker": "600089.SS", "code": "600089.SS", "name": "TBEA", "sector": "전력기기"},
-    # 대만 (5)
-    {"country": "TW", "ticker": "2330.TW", "code": "2330.TW", "name": "TSMC", "sector": "파운드리"},
-    {"country": "TW", "ticker": "2454.TW", "code": "2454.TW", "name": "미디어텍", "sector": "팹리스"},
-    {"country": "TW", "ticker": "2317.TW", "code": "2317.TW", "name": "훙하이(폭스콘)", "sector": "AI서버/EMS"},
-    {"country": "TW", "ticker": "2208.TW", "code": "2208.TW", "name": "대만국제조선(CSBC)", "sector": "조선"},
-    {"country": "TW", "ticker": "1519.TW", "code": "1519.TW", "name": "포춘일렉트릭", "sector": "변압기/전력"},
-    # 홍콩 (5)
-    {"country": "HK", "ticker": "0700.HK", "code": "0700.HK", "name": "텐센트", "sector": "플랫폼/AI"},
-    {"country": "HK", "ticker": "1347.HK", "code": "1347.HK", "name": "화홍반도체", "sector": "파운드리"},
-    {"country": "HK", "ticker": "1810.HK", "code": "1810.HK", "name": "샤오미", "sector": "스마트/EV"},
-    {"country": "HK", "ticker": "0317.HK", "code": "0317.HK", "name": "CSSC오프쇼어", "sector": "조선해양"},
-    {"country": "HK", "ticker": "2727.HK", "code": "2727.HK", "name": "상하이전기", "sector": "전력/중공업"},
+REGION_ETFS = [
+    {"region": "한국 (KR)",          "ticker": "EWY",  "name": "iShares MSCI South Korea"},
+    {"region": "미국 (US)",          "ticker": "SPY",  "name": "SPDR S&P 500"},
+    {"region": "일본 (JP)",          "ticker": "EWJ",  "name": "iShares MSCI Japan"},
+    {"region": "중국 본토 (CN)",     "ticker": "MCHI", "name": "iShares MSCI China"},
+    {"region": "대만 (TW)",          "ticker": "EWT",  "name": "iShares MSCI Taiwan"},
+    {"region": "홍콩 (HK)",          "ticker": "EWH",  "name": "iShares MSCI Hong Kong"},
+    {"region": "신흥-베트남 (VN)",   "ticker": "VNM",  "name": "VanEck Vietnam"},
+    {"region": "신흥-인도 (IN)",     "ticker": "INDA", "name": "iShares MSCI India"},
+    {"region": "신흥-남미 (LATAM)",  "ticker": "ILF",  "name": "iShares Latin America 40"},
+    {"region": "신흥-동남아 (ASEAN)","ticker": "ASEA", "name": "Global X FTSE Southeast Asia"},
 ]
 
-# 아시아 3개국(JP/TW/HK) 신규 레이더 스캔 대상 유니버스 (벤치마크 15종목 제외 순수 감시군)
-ASIA_RADAR_CANDIDATES = {
+# 8개 핵심국(한국, 미국, 중국, 일본, 대만, 홍콩, 베트남, 인도) 30개 업종별 시가총액 대표 1종목 (총 240종목)
+COUNTRY_SECTOR_LEADERS = {
+    "KR": [
+        ("반도체", "005930.KS", "삼성전자"),
+        ("AI·소프트웨어", "035420.KS", "NAVER"),
+        ("자동차·모빌리티", "005380.KS", "현대차"),
+        ("2차전지·배터리", "373220.KS", "LG에너지솔루션"),
+        ("조선·해양", "329180.KS", "HD현대중공업"),
+        ("방위산업", "012450.KS", "한화에어로스페이스"),
+        ("전력기기·원전", "267260.KS", "HD현대일렉트릭"),
+        ("철강·비철금속", "005490.KS", "POSCO홀딩스"),
+        ("화학·정유", "051910.KS", "LG화학"),
+        ("바이오·헬스케어", "207940.KS", "삼성바이오로직스"),
+        ("은행·금융지주", "105560.KS", "KB금융"),
+        ("증권·보험", "032830.KS", "삼성생명"),
+        ("통신서비스", "017670.KS", "SK텔레콤"),
+        ("유틸리티·전력", "015760.KS", "한국전력"),
+        ("음식료·필수소비", "097950.KS", "CJ제일제당"),
+        ("화장품·뷰티", "090430.KS", "아모레퍼시픽"),
+        ("엔터·미디어", "352820.KS", "하이브"),
+        ("해운·물류", "011200.KS", "HMM"),
+        ("건설·인프라", "000720.KS", "현대건설"),
+        ("기계·로봇", "277810.KQ", "레인보우로보틱스"),
+        ("지주회사", "003550.KS", "LG"),
+        ("소매·유통", "139480.KS", "이마트"),
+        ("제약·CDMO", "068270.KS", "셀트리온"),
+        ("IT하드웨어·전자", "009150.KS", "삼성전기"),
+        ("게임", "259960.KS", "크래프톤"),
+        ("항공·여행", "003490.KS", "대한항공"),
+        ("섬유·의류", "383220.KS", "F&F"),
+        ("제지·포장", "016590.KS", "신대양제지"),
+        ("가전·디스플레이", "066570.KS", "LG전자"),
+        ("인프라·리츠", "088980.KS", "맥쿼리인프라"),
+    ],
+    "US": [
+        ("반도체", "NVDA", "NVIDIA"),
+        ("AI·소프트웨어", "MSFT", "Microsoft"),
+        ("자동차·모빌리티", "TSLA", "Tesla"),
+        ("2차전지·배터리", "ALB", "Albemarle"),
+        ("조선·해양", "HII", "Huntington Ingalls"),
+        ("방위산업", "RTX", "RTX Corp"),
+        ("전력기기·원전", "GEV", "GE Vernova"),
+        ("철강·비철금속", "FCX", "Freeport-McMoRan"),
+        ("화학·정유", "XOM", "Exxon Mobil"),
+        ("바이오·헬스케어", "LLY", "Eli Lilly"),
+        ("은행·금융지주", "JPM", "JPMorgan Chase"),
+        ("증권·보험", "BRK-B", "Berkshire Hathaway"),
+        ("통신서비스", "TMUS", "T-Mobile US"),
+        ("유틸리티·전력", "NEE", "NextEra Energy"),
+        ("음식료·필수소비", "PG", "Procter & Gamble"),
+        ("화장품·뷰티", "EL", "Estee Lauder"),
+        ("엔터·미디어", "NFLX", "Netflix"),
+        ("해운·물류", "UPS", "United Parcel Service"),
+        ("건설·인프라", "URI", "United Rentals"),
+        ("기계·로봇", "CAT", "Caterpillar"),
+        ("지주회사", "HON", "Honeywell"),
+        ("소매·유통", "WMT", "Walmart"),
+        ("제약·CDMO", "JNJ", "Johnson & Johnson"),
+        ("IT하드웨어·전자", "AAPL", "Apple"),
+        ("게임", "EA", "Electronic Arts"),
+        ("항공·여행", "DAL", "Delta Air Lines"),
+        ("섬유·의류", "NKE", "Nike"),
+        ("제지·포장", "IP", "International Paper"),
+        ("가전·디스플레이", "AMZN", "Amazon"),
+        ("인프라·리츠", "PLD", "Prologis"),
+    ],
+    "CN": [
+        ("반도체", "688981.SS", "SMIC"),
+        ("AI·소프트웨어", "002230.SZ", "iFlytek"),
+        ("자동차·모빌리티", "002594.SZ", "BYD"),
+        ("2차전지·배터리", "300750.SZ", "CATL"),
+        ("조선·해양", "600150.SS", "China CSSC"),
+        ("방위산업", "600760.SS", "AVIC Shenyang"),
+        ("전력기기·원전", "601985.SS", "China National Nuclear"),
+        ("철강·비철금속", "601899.SS", "Zijin Mining"),
+        ("화학·정유", "600938.SS", "CNOOC"),
+        ("바이오·헬스케어", "603259.SS", "WuXi AppTec"),
+        ("은행·금융지주", "601398.SS", "ICBC"),
+        ("증권·보험", "601318.SS", "Ping An Insurance"),
+        ("통신서비스", "600941.SS", "China Mobile"),
+        ("유틸리티·전력", "600900.SS", "China Yangtze Power"),
+        ("음식료·필수소비", "600519.SS", "Kweichow Moutai"),
+        ("화장품·뷰티", "603605.SS", "Proya Cosmetics"),
+        ("엔터·미디어", "300413.SZ", "Mango Excellent"),
+        ("해운·물류", "601919.SS", "COSCO Shipping"),
+        ("건설·인프라", "601668.SS", "China State Const"),
+        ("기계·로봇", "300124.SZ", "Shenzhen Inovance"),
+        ("지주회사", "600690.SS", "Haier Smart Home"),
+        ("소매·유통", "601888.SS", "China Tourism Duty Free"),
+        ("제약·CDMO", "600276.SS", "Jiangsu Hengrui"),
+        ("IT하드웨어·전자", "002475.SZ", "Luxshare Precision"),
+        ("게임", "002602.SZ", "Zhejiang Century Huatong"),
+        ("항공·여행", "601111.SS", "Air China"),
+        ("섬유·의류", "603877.SS", "Peacebird"),
+        ("제지·포장", "002078.SZ", "Shandong Sun Paper"),
+        ("가전·디스플레이", "000333.SZ", "Midea Group"),
+        ("인프라·리츠", "600048.SS", "Poly Developments"),
+    ],
     "JP": [
-        {"ticker": "8306.T", "name": "미쓰비시UFJ금융", "sector": "은행"},
-        {"ticker": "8316.T", "name": "미쓰이스미토모FG", "sector": "은행"},
-        {"ticker": "8058.T", "name": "미쓰비시상사", "sector": "종합상사"},
-        {"ticker": "8001.T", "name": "이토추상사", "sector": "종합상사"},
-        {"ticker": "8031.T", "name": "미쓰이물산", "sector": "종합상사"},
-        {"ticker": "8766.T", "name": "도쿄해상홀딩스", "sector": "보험"},
-        {"ticker": "9432.T", "name": "NTT", "sector": "통신"},
-        {"ticker": "9433.T", "name": "KDDI", "sector": "통신"},
-        {"ticker": "4502.T", "name": "다케다제약", "sector": "제약"},
-        {"ticker": "6301.T", "name": "고마쓰", "sector": "기계"},
-        {"ticker": "6902.T", "name": "덴소", "sector": "자동차부품"},
-        {"ticker": "7267.T", "name": "혼다", "sector": "자동차"},
-        {"ticker": "2914.T", "name": "JT(일본담배산업)", "sector": "필수소비재"},
-        {"ticker": "4063.T", "name": "신에쓰화학", "sector": "소재/화학"},
-        {"ticker": "6758.T", "name": "소니그룹", "sector": "엔터/전자"},
+        ("반도체", "8035.T", "Tokyo Electron"),
+        ("AI·소프트웨어", "9984.T", "SoftBank Group"),
+        ("자동차·모빌리티", "7203.T", "Toyota Motor"),
+        ("2차전지·배터리", "6752.T", "Panasonic Holdings"),
+        ("조선·해양", "7011.T", "Mitsubishi Heavy Ind"),
+        ("방위산업", "7012.T", "Kawasaki Heavy Ind"),
+        ("전력기기·원전", "6501.T", "Hitachi"),
+        ("철강·비철금속", "5401.T", "Nippon Steel"),
+        ("화학·정유", "4063.T", "Shin-Etsu Chemical"),
+        ("바이오·헬스케어", "4568.T", "Daiichi Sankyo"),
+        ("은행·금융지주", "8306.T", "Mitsubishi UFJ"),
+        ("증권·보험", "8766.T", "Tokio Marine"),
+        ("통신서비스", "9432.T", "NTT"),
+        ("유틸리티·전력", "9501.T", "Tokyo Electric Power"),
+        ("음식료·필수소비", "2914.T", "Japan Tobacco"),
+        ("화장품·뷰티", "4911.T", "Shiseido"),
+        ("엔터·미디어", "6758.T", "Sony Group"),
+        ("해운·물류", "9101.T", "Nippon Yusen"),
+        ("건설·인프라", "1801.T", "Taisei Corp"),
+        ("기계·로봇", "6861.T", "Keyence"),
+        ("지주회사", "8058.T", "Mitsubishi Corp"),
+        ("소매·유통", "9983.T", "Fast Retailing"),
+        ("제약·CDMO", "4502.T", "Takeda Pharma"),
+        ("IT하드웨어·전자", "6981.T", "Murata Manufacturing"),
+        ("게임", "7974.T", "Nintendo"),
+        ("항공·여행", "9202.T", "ANA Holdings"),
+        ("섬유·의류", "3402.T", "Toray Industries"),
+        ("제지·포장", "3861.T", "Oji Holdings"),
+        ("가전·디스플레이", "6503.T", "Mitsubishi Electric"),
+        ("인프라·리츠", "8801.T", "Mitsui Fudosan"),
     ],
     "TW": [
-        {"ticker": "2881.TW", "name": "푸본금융", "sector": "금융"},
-        {"ticker": "2882.TW", "name": "캐세이금융", "sector": "금융"},
-        {"ticker": "2891.TW", "name": "CTBC금융", "sector": "금융"},
-        {"ticker": "2412.TW", "name": "중화텔레콤", "sector": "통신"},
-        {"ticker": "2308.TW", "name": "델타일렉트로닉스", "sector": "전력/전자"},
-        {"ticker": "2382.TW", "name": "퀀타컴퓨터", "sector": "AI서버"},
-        {"ticker": "3231.TW", "name": "위스트론", "sector": "AI서버"},
-        {"ticker": "2603.TW", "name": "에버그린해운", "sector": "해운"},
+        ("반도체", "2330.TW", "TSMC"),
+        ("AI·소프트웨어", "2382.TW", "Quanta Computer"),
+        ("자동차·모빌리티", "2207.TW", "Hotai Motor"),
+        ("2차전지·배터리", "2308.TW", "Delta Electronics"),
+        ("조선·해양", "2208.TW", "CSBC Corp"),
+        ("방위산업", "2634.TW", "Aerospace Ind Dev"),
+        ("전력기기·원전", "1519.TW", "Fortune Electric"),
+        ("철강·비철금속", "2002.TW", "China Steel"),
+        ("화학·정유", "6505.TW", "Formosa Petrochemical"),
+        ("바이오·헬스케어", "6446.TW", "PharmaEssentia"),
+        ("은행·금융지주", "2881.TW", "Fubon Financial"),
+        ("증권·보험", "2882.TW", "Cathay Financial"),
+        ("통신서비스", "2412.TW", "Chunghwa Telecom"),
+        ("유틸리티·전력", "9921.TW", "Giant Manufacturing"),
+        ("음식료·필수소비", "1216.TW", "Uni-President"),
+        ("화장품·뷰티", "4137.TW", "Chlitina Holding"),
+        ("엔터·미디어", "3045.TW", "Taiwan Mobile"),
+        ("해운·물류", "2603.TW", "Evergreen Marine"),
+        ("건설·인프라", "2542.TW", "Highwealth Const"),
+        ("기계·로봇", "2049.TW", "Hiwin Technologies"),
+        ("지주회사", "1301.TW", "Formosa Plastics"),
+        ("소매·유통", "2912.TW", "President Chain Store"),
+        ("제약·CDMO", "4743.TWO", "Oneness Biotech"),
+        ("IT하드웨어·전자", "2317.TW", "Hon Hai Precision"),
+        ("게임", "3293.TWO", "International Games"),
+        ("항공·여행", "2618.TW", "EVA Airways"),
+        ("섬유·의류", "1476.TW", "Eclat Textile"),
+        ("제지·포장", "1907.TW", "YFY Inc"),
+        ("가전·디스플레이", "2357.TW", "ASUSTeK Computer"),
+        ("인프라·리츠", "5522.TW", "Farglory Land"),
     ],
     "HK": [
-        {"ticker": "0005.HK", "name": "HSBC홀딩스", "sector": "글로벌은행"},
-        {"ticker": "0941.HK", "name": "차이나모바일", "sector": "통신"},
-        {"ticker": "0883.HK", "name": "CNOOC", "sector": "에너지"},
-        {"ticker": "1088.HK", "name": "중국신화에너지", "sector": "에너지"},
-        {"ticker": "0388.HK", "name": "홍콩거래소(HKEX)", "sector": "금융인프라"},
-        {"ticker": "0001.HK", "name": "CK허치슨", "sector": "복합지주"},
-        {"ticker": "1299.HK", "name": "AIA그룹", "sector": "보험"},
-        {"ticker": "2388.HK", "name": "BOC홍콩", "sector": "은행"},
+        ("반도체", "0981.HK", "SMIC (HK)"),
+        ("AI·소프트웨어", "0700.HK", "Tencent Holdings"),
+        ("자동차·모빌리티", "1211.HK", "BYD Co (HK)"),
+        ("2차전지·배터리", "1772.HK", "Ganfeng Lithium"),
+        ("조선·해양", "0317.HK", "CSSC Offshore"),
+        ("방위산업", "2357.HK", "AviChina Industry"),
+        ("전력기기·원전", "1816.HK", "CGN Power"),
+        ("철강·비철금속", "2899.HK", "Zijin Mining (HK)"),
+        ("화학·정유", "0883.HK", "CNOOC (HK)"),
+        ("바이오·헬스케어", "2269.HK", "WuXi Biologics"),
+        ("은행·금융지주", "0005.HK", "HSBC Holdings"),
+        ("증권·보험", "1299.HK", "AIA Group"),
+        ("통신서비스", "0941.HK", "China Mobile (HK)"),
+        ("유틸리티·전력", "0002.HK", "CLP Holdings"),
+        ("음식료·필수소비", "0291.HK", "China Resources Beer"),
+        ("화장품·뷰티", "1910.HK", "Samsonite"),
+        ("엔터·미디어", "1024.HK", "Kuaishou Technology"),
+        ("해운·물류", "0316.HK", "Orient Overseas"),
+        ("건설·인프라", "0688.HK", "China Overseas Land"),
+        ("기계·로봇", "0669.HK", "Techtronic Industries"),
+        ("지주회사", "0001.HK", "CK Hutchison"),
+        ("소매·유통", "9988.HK", "Alibaba Group"),
+        ("제약·CDMO", "1177.HK", "Sino Biopharm"),
+        ("IT하드웨어·전자", "1810.HK", "Xiaomi Corp"),
+        ("게임", "9999.HK", "NetEase"),
+        ("항공·여행", "0293.HK", "Cathay Pacific"),
+        ("섬유·의류", "2020.HK", "ANTA Sports"),
+        ("제지·포장", "2689.HK", "Nine Dragons Paper"),
+        ("가전·디스플레이", "6690.HK", "Haier Smart Home (HK)"),
+        ("인프라·리츠", "0823.HK", "Link REIT"),
+    ],
+    "VN": [
+        ("반도체", "FPT.VN", "FPT Corp"),
+        ("AI·소프트웨어", "CMG.VN", "CMC Corp"),
+        ("자동차·모빌리티", "HHS.VN", "Hoang Huy Investment"),
+        ("2차전지·배터리", "PAC.VN", "Dry Cell & Storage Battery"),
+        ("조선·해양", "HAH.VN", "Hai An Transport"),
+        ("방위산업", "PC1.VN", "PC1 Group"),
+        ("전력기기·원전", "GEX.VN", "GELEX Group"),
+        ("철강·비철금속", "HPG.VN", "Hoa Phat Group"),
+        ("화학·정유", "GAS.VN", "PetroVietnam Gas"),
+        ("바이오·헬스케어", "DHG.VN", "DHG Pharmaceutical"),
+        ("은행·금융지주", "VCB.VN", "Vietcombank"),
+        ("증권·보험", "SSI.VN", "SSI Securities"),
+        ("통신서비스", "CTR.VN", "Viettel Construction"),
+        ("유틸리티·전력", "POW.VN", "PetroVietnam Power"),
+        ("음식료·필수소비", "VNM.VN", "Vinamilk"),
+        ("화장품·뷰티", "PNJ.VN", "Phu Nhuan Jewelry"),
+        ("엔터·미디어", "YEG.VN", "Yeah1 Group"),
+        ("해운·물류", "GMD.VN", "Gemadept Corp"),
+        ("건설·인프라", "VCG.VN", "Vinaconex"),
+        ("기계·로봇", "REE.VN", "REE Corp"),
+        ("지주회사", "VIC.VN", "Vingroup"),
+        ("소매·유통", "MWG.VN", "Mobile World Inv"),
+        ("제약·CDMO", "IMP.VN", "Imexpharm"),
+        ("IT하드웨어·전자", "DGW.VN", "Digiworld Corp"),
+        ("게임", "ELC.VN", "ELCOM Corp"),
+        ("항공·여행", "HVN.VN", "Vietnam Airlines"),
+        ("섬유·의류", "TCM.VN", "Thanh Cong Textile"),
+        ("제지·포장", "DHC.VN", "Dong Hai Ben Tre"),
+        ("가전·디스플레이", "RAL.VN", "Rang Dong Light Source"),
+        ("인프라·리츠", "VHM.VN", "Vinhomes"),
+    ],
+    "IN": [
+        ("반도체", "TATAELXSI.NS", "Tata Elxsi"),
+        ("AI·소프트웨어", "TCS.NS", "Tata Consultancy"),
+        ("자동차·모빌리티", "M&M.NS", "Mahindra & Mahindra"),
+        ("2차전지·배터리", "EXIDEIND.NS", "Exide Industries"),
+        ("조선·해양", "MAZDOCK.NS", "Mazagon Dock Shipbuilders"),
+        ("방위산업", "HAL.NS", "Hindustan Aeronautics"),
+        ("전력기기·원전", "SIEMENS.NS", "Siemens India"),
+        ("철강·비철금속", "TATASTEEL.NS", "Tata Steel"),
+        ("화학·정유", "RELIANCE.NS", "Reliance Industries"),
+        ("바이오·헬스케어", "SUNPHARMA.NS", "Sun Pharma"),
+        ("은행·금융지주", "HDFCBANK.NS", "HDFC Bank"),
+        ("증권·보험", "LICI.NS", "Life Insurance Corp"),
+        ("통신서비스", "BHARTIARTL.NS", "Bharti Airtel"),
+        ("유틸리티·전력", "NTPC.NS", "NTPC Ltd"),
+        ("음식료·필수소비", "HINDUNILVR.NS", "Hindustan Unilever"),
+        ("화장품·뷰티", "TITAN.NS", "Titan Company"),
+        ("엔터·미디어", "ZEEL.NS", "Zee Entertainment"),
+        ("해운·물류", "ADANIPORTS.NS", "Adani Ports"),
+        ("건설·인프라", "LT.NS", "Larsen & Toubro"),
+        ("기계·로봇", "ABB.NS", "ABB India"),
+        ("지주회사", "BAJAJFINSV.NS", "Bajaj Finserv"),
+        ("소매·유통", "DMART.NS", "Avenue Supermarts"),
+        ("제약·CDMO", "DIVISLAB.NS", "Divi's Laboratories"),
+        ("IT하드웨어·전자", "DIXON.NS", "Dixon Technologies"),
+        ("게임", "NAZARA.NS", "Nazara Technologies"),
+        ("항공·여행", "INDIGO.NS", "InterGlobe Aviation"),
+        ("섬유·의류", "PAGEIND.NS", "Page Industries"),
+        ("제지·포장", "JKPAPER.NS", "JK Paper"),
+        ("가전·디스플레이", "HAVELLS.NS", "Havells India"),
+        ("인프라·리츠", "DLF.NS", "DLF Ltd"),
     ],
 }
 
-POSITIVE_TRIGGERS = ("공개매수", "소각", "자기주식", "배당", "대량보유", "최대주주", "기업가치제고", "단일판매", "공급계약", "무상증자", "분할")
-RED_FLAG_WORDS = ("유상증자", "전환사채", "교환사채", "신주인수권부사채", "감자", "상장폐지실질심사", "관리종목", "횡령", "배임", "자기주식처분")
+POSITIVE_TRIGGERS = ("배당", "공개매수", "소각", "자기주식", "기업가치제고", "대량보유", "최대주주변경", "단일판매")
+RED_FLAG_WORDS    = ("유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자", "상장폐지", "관리종목", "회생", "파산", "자기주식처분")
 
-session = requests.Session()
+# ==============================================================================
+# 4. 스레드 안전 HTTP 세션 & 공통 유틸리티
+# ==============================================================================
+_thread_local = threading.local()
 
+def get_session():
+    sess = getattr(_thread_local, "session", None)
+    if sess is None:
+        sess = requests.Session()
+        retry = Retry(total=2, backoff_factor=0.4, status_forcelist=[429, 500, 502, 503, 504])
+        adapter = HTTPAdapter(max_retries=retry, pool_connections=12, pool_maxsize=12)
+        sess.mount("https://", adapter)
+        sess.mount("http://", adapter)
+        _thread_local.session = sess
+    return sess
 
 def safe_round(val, digits=2):
     try:
         if val is None:
             return None
         f = float(val)
-        return None if (math.isnan(f) or math.isinf(f)) else round(f, digits)
+        if math.isnan(f) or math.isinf(f):
+            return None
+        return round(f, digits)
     except Exception:
         return None
 
+def parse_num(raw):
+    try:
+        if raw is None:
+            return None
+        s = re.sub(r"[^0-9.\-]", "", str(raw))
+        return float(s) if s not in ("", "-", ".") else None
+    except Exception:
+        return None
 
-def normalize_div_yield(price, div_rate, raw_dy):
-    """yfinance dividendYield 100배 뻥튀기(26.0%, 69.0% 등) 방지 및 배당률 정규화"""
-    if price and div_rate:
-        try:
-            calc = (float(div_rate) / float(price)) * 100.0
-            if 0 <= calc <= 25.0:
-                return safe_round(calc, 2)
-        except Exception:
-            pass
-    if raw_dy is not None:
-        try:
-            f_dy = float(raw_dy)
-            if math.isnan(f_dy) or math.isinf(f_dy) or f_dy < 0:
-                return None
-            # yfinance v1.8+ 는 이미 % 단위(예: 0.69 -> 0.69%, 5.53 -> 5.53%)로 반환
-            if f_dy < 0.05:
-                f_dy = f_dy * 100.0
-            if 0 <= f_dy <= 25.0:
-                return safe_round(f_dy, 2)
-        except Exception:
-            pass
-    return None
-
-
-def load_dividend_watchlist():
-    """v2.0(81종목) 우선 로드, 미존재 시 v1 파일 폴백"""
-    for path in ("dividend_growth_watchlist_v2.json", "dividend_growth_watchlist.json"):
-        if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return data.get("stocks", [])
-    return []
-
+def load_dividend_watchlist(filepath="dividend_growth_watchlist.json"):
+    if os.path.exists(filepath):
+        with open(filepath, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            items = data.get("stocks") or data.get("watchlist") or []
+            if items:
+                return items, data.get("schema_version", "2.0")
+        if isinstance(data, list) and data:
+            return data, "list"
+    raise FileNotFoundError(f"워치리스트 파일을 찾을 수 없거나 비어 있습니다: {filepath}")
 
 # ==============================================================================
-# 3. 데이터 수집 모듈 (시세/밸류에이션 + OpenDART + SEC EDGAR + 아시아 3국)
+# 5. 실시간 데이터 수집 모듈 (한국 네이버/DART + SEC CIK 매핑 + 글로벌 yfinance)
 # ==============================================================================
 def get_corp_map():
-    res = session.get(f"{DART_API_BASE}/corpCode.xml", params={"crtfc_key": DART_API_KEY}, timeout=25)
-    with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
-        root = ET.fromstring(zf.read("CORPCODE.xml"))
-        code_to_corp, corp_to_code, corp_to_name = {}, {}, {}
-        for x in root.findall("list"):
-            sc = (x.findtext("stock_code") or "").strip()
-            cc = (x.findtext("corp_code") or "").strip()
-            nm = (x.findtext("corp_name") or "").strip()
-            if len(sc) == 6 and cc:
-                code_to_corp[sc] = cc
-                corp_to_code[cc] = sc
-                corp_to_name[sc] = nm
-        return code_to_corp, corp_to_code, corp_to_name
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    cache_path = os.path.join(CACHE_DIR, f"corp_code_{TODAY_STR}.json")
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and len(cached) > 1000:
+                return cached
+        except Exception:
+            pass
 
+    sess = get_session()
+    for _ in range(2):
+        res = sess.get(f"{DART_API_BASE}/corpCode.xml", params={"crtfc_key": DART_API_KEY}, timeout=25)
+        res.raise_for_status()
+        if res.content[:2] == b"PK":
+            with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
+                root = ET.fromstring(zf.read("CORPCODE.xml"))
+            mapping = {
+                (x.findtext("stock_code") or "").strip(): (x.findtext("corp_code") or "").strip()
+                for x in root.findall("list") if len((x.findtext("stock_code") or "").strip()) == 6
+            }
+            try:
+                for fn in os.listdir(CACHE_DIR):
+                    if fn.startswith("corp_code_") and fn != os.path.basename(cache_path):
+                        os.remove(os.path.join(CACHE_DIR, fn))
+                with open(cache_path, "w", encoding="utf-8") as f:
+                    json.dump(mapping, f, ensure_ascii=False)
+            except Exception:
+                pass
+            return mapping
+        time.sleep(1.5)
+    raise RuntimeError(f"OpenDART corpCode.xml ZIP 수신 실패: {res.text[:200]}")
 
-def _parse_num_str(s):
-    if s is None:
-        return None
-    cleaned = re.sub(r"[^0-9.\-]", "", str(s))
-    return safe_round(cleaned, 2) if cleaned not in ("", "-", ".") else None
+def get_sec_cik_map():
+    """SEC 공식 company_tickers.json(API 키 불필요, User-Agent만 필요)에서 10자리 CIK -> 상장 티커 매핑 로드"""
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    cache_path = os.path.join(CACHE_DIR, f"sec_cik_{TODAY_STR}.json")
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and len(cached) > 3000:
+                return cached
+        except Exception:
+            pass
 
+    sess = get_session()
+    try:
+        res = sess.get(SEC_TICKERS_URL, headers=SEC_HEADERS, timeout=20)
+        res.raise_for_status()
+        raw = res.json()
+        cik_map = {}
+        for _, row in raw.items():
+            cik_10 = str(row.get("cik_str", "")).zfill(10)
+            tkr = str(row.get("ticker", "")).strip().upper()
+            title = str(row.get("title", "")).strip()
+            if cik_10 and tkr:
+                cik_map[cik_10] = {"ticker": tkr, "title": title}
+        if len(cik_map) > 3000:
+            try:
+                for fn in os.listdir(CACHE_DIR):
+                    if fn.startswith("sec_cik_") and fn != os.path.basename(cache_path):
+                        os.remove(os.path.join(CACHE_DIR, fn))
+                with open(cache_path, "w", encoding="utf-8") as f:
+                    json.dump(cik_map, f, ensure_ascii=False)
+            except Exception:
+                pass
+            return cik_map
+    except Exception as e:
+        print(f"⚠️ SEC CIK 매핑 로드 경고: {e}")
+    return {}
 
 def fetch_kr_realtime(code):
-    """네이버 금융 모바일 API + yfinance 이중 폴백으로 현재가·PER·PBR·배당률 결측 차단"""
-    out = {"price": None, "chg_pct": None, "per": None, "pbr": None, "div_yield": None, "mcap_eok": None}
+    out = {"price": None, "chg_pct": None, "per": None, "pbr": None, "div_yield": None}
+    headers = {"User-Agent": "Mozilla/5.0"}
+    sess = get_session()
     try:
-        r1 = session.get(f"{NAVER_M_BASE}/{code}/basic", headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
-        p_str = str(r1.get("closePrice", "")).replace(",", "").strip()
-        if p_str.isdigit():
-            out["price"] = int(p_str)
-        out["chg_pct"] = safe_round(r1.get("fluctuationsRatio"), 2)
+        basic = sess.get(f"{NAVER_M_BASE}/{code}/basic", headers=headers, timeout=8).json()
+        out["price"] = parse_num(basic.get("closePrice"))
+        out["chg_pct"] = parse_num(basic.get("fluctuationsRatio"))
     except Exception:
         pass
 
+    dps_fallback = None
     try:
-        r2 = session.get(f"{NAVER_M_BASE}/{code}/integration", headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
-        for item in (r2.get("totalInfos") or []):
-            k = item.get("code", "")
-            v = str(item.get("value", "")).strip()
-            if k == "per" and out["per"] is None:
-                out["per"] = _parse_num_str(v)
-            elif k == "pbr" and out["pbr"] is None:
-                out["pbr"] = _parse_num_str(v)
-            elif k in ("dividendYieldRatio", "dividendYield") and out["div_yield"] is None:
-                dy_val = _parse_num_str(v)
-                if dy_val is not None and 0 <= dy_val <= 25.0:
-                    out["div_yield"] = dy_val
-            elif k == "marketValue":
-                out["mcap_eok"] = v.replace("억", "").replace(",", "").strip()
+        integ = sess.get(f"{NAVER_M_BASE}/{code}/integration", headers=headers, timeout=8).json()
+        for item in (integ.get("totalInfos") or []):
+            key = item.get("code") or item.get("key") or ""
+            val = parse_num(item.get("value"))
+            if key == "per" and val and 0 < val < 300:
+                out["per"] = safe_round(val, 2)
+            elif key == "pbr" and val and 0 < val < 50:
+                out["pbr"] = safe_round(val, 2)
+            elif key in ("dividendYieldRatio", "dvr") and val is not None and 0 <= val <= 25:
+                out["div_yield"] = safe_round(val, 2)
+            elif key == "dividend" and val is not None and val > 0:
+                dps_fallback = val
     except Exception:
         pass
 
-    # 네이버 API에서 현재가 또는 PBR/PER/배당률이 누락된 경우 yfinance(.KS / .KQ) 자동 폴백
-    if out["price"] is None or out["pbr"] is None or out["per"] is None or out["div_yield"] is None:
-        for suffix in (".KS", ".KQ"):
-            ym = fetch_yf_metrics(f"{code}{suffix}")
-            if ym.get("price") is not None:
-                if out["price"] is None:
-                    out["price"] = int(round(ym["price"]))
-                if out["chg_pct"] is None:
-                    out["chg_pct"] = ym.get("chg_1d_pct")
-                if out["per"] is None:
-                    out["per"] = ym.get("per")
-                if out["pbr"] is None:
-                    out["pbr"] = ym.get("pbr")
-                if out["div_yield"] is None:
-                    out["div_yield"] = ym.get("div_yield_pct")
-                break
-
+    if out["div_yield"] is None and dps_fallback and out["price"] and out["price"] > 0:
+        calc_dy = safe_round((dps_fallback / out["price"]) * 100, 2)
+        if calc_dy is not None and 0 <= calc_dy <= 25:
+            out["div_yield"] = calc_dy
     return out
 
-
-def fetch_yf_metrics(yf_ticker):
-    """글로벌(US/JP/CN/TW/HK) 및 국내 보조 시세·수익률(1D/1M/6M)·밸류에이션(PBR 역산 포함) 확보"""
-    out = {
-        "price": None, "chg_1d_pct": None, "ret_1m_pct": None, "ret_6m_pct": None,
-        "per": None, "fwd_per": None, "pbr": None, "roe_pct": None, "div_yield_pct": None, "payout_pct": None,
-    }
+def fetch_yf_metrics(yf_ticker, is_etf=False):
+    out = {"price": None, "chg_1d_pct": None, "ret_1m_pct": None, "ret_6m_pct": None,
+           "per": None, "pbr": None, "roe_pct": None, "div_yield_pct": None,
+           "market_cap_m": None, "sector": None}
     try:
         tk = yf.Ticker(yf_ticker)
-        hist = tk.history(period="6mo", auto_adjust=True)
-        if hist is not None and not hist.empty and len(hist) >= 2:
-            c = hist["Close"].dropna()
-            if len(c) >= 2:
-                out["price"] = safe_round(c.iloc[-1], 2)
-                out["chg_1d_pct"] = safe_round((c.iloc[-1] / c.iloc[-2] - 1) * 100, 2)
-            if len(c) >= 21:
-                out["ret_1m_pct"] = safe_round((c.iloc[-1] / c.iloc[-21] - 1) * 100, 2)
-            if len(c) >= 2:
-                out["ret_6m_pct"] = safe_round((c.iloc[-1] / c.iloc[0] - 1) * 100, 2)
+        hist = tk.history(period="7mo", auto_adjust=True)
+        if hist is not None and not hist.empty and "Close" in hist:
+            closes = hist["Close"].dropna()
+            if len(closes) >= 1:
+                out["price"] = safe_round(closes.iloc[-1], 2)
+            if len(closes) >= 2 and closes.iloc[-2] > 0:
+                out["chg_1d_pct"] = safe_round((closes.iloc[-1] / closes.iloc[-2] - 1) * 100, 2)
+            if len(closes) >= 22 and closes.iloc[-22] > 0:
+                out["ret_1m_pct"] = safe_round((closes.iloc[-1] / closes.iloc[-22] - 1) * 100, 2)
+            if len(closes) >= 126 and closes.iloc[-126] > 0:
+                out["ret_6m_pct"] = safe_round((closes.iloc[-1] / closes.iloc[-126] - 1) * 100, 2)
+            elif len(closes) >= 100 and closes.iloc[0] > 0:
+                out["ret_6m_pct"] = safe_round((closes.iloc[-1] / closes.iloc[0] - 1) * 100, 2)
 
-        inf = {}
-        try:
-            inf = tk.info or {}
-        except Exception:
-            inf = {}
-
+        inf = tk.info or {}
         if out["price"] is None:
             out["price"] = safe_round(inf.get("currentPrice") or inf.get("regularMarketPrice") or inf.get("previousClose"), 2)
 
-        out["per"] = safe_round(inf.get("trailingPE"), 2)
-        out["fwd_per"] = safe_round(inf.get("forwardPE"), 2)
+        mcap = inf.get("marketCap")
+        if mcap and mcap > 0:
+            out["market_cap_m"] = safe_round(float(mcap) / 1_000_000, 1)
+        if inf.get("sector"):
+            out["sector"] = str(inf.get("sector"))
 
-        # PBR 직접 조회 실패 시 price / bookValue 역산 폴백
-        pbr_val = safe_round(inf.get("priceToBook"), 2)
-        if pbr_val is None and out["price"] and inf.get("bookValue"):
-            try:
-                bv = float(inf["bookValue"])
-                if bv > 0:
-                    pbr_val = safe_round(float(out["price"]) / bv, 2)
-            except Exception:
-                pass
-        out["pbr"] = pbr_val
+        pe = safe_round(inf.get("trailingPE"), 2)
+        if pe and 0 < pe < 150:
+            out["per"] = pe
 
-        if inf.get("returnOnEquity") is not None:
-            out["roe_pct"] = safe_round(float(inf["returnOnEquity"]) * 100, 1)
-        if inf.get("payoutRatio") is not None:
-            out["payout_pct"] = safe_round(float(inf["payoutRatio"]) * 100, 1)
+        if not is_etf:
+            pb = safe_round(inf.get("priceToBook"), 2)
+            if pb and 0.05 <= pb < 80:
+                out["pbr"] = pb
+            roe = inf.get("returnOnEquity")
+            if roe is not None:
+                roe_val = safe_round(float(roe) * 100, 1)
+                if roe_val is not None and -100 <= roe_val <= 150:
+                    out["roe_pct"] = roe_val
 
-        out["div_yield_pct"] = normalize_div_yield(
-            out["price"], inf.get("dividendRate"), inf.get("dividendYield")
-        )
+        cand_dy = None
+        div_rate = inf.get("dividendRate")
+        t_dy = inf.get("trailingAnnualDividendYield")
+        raw_dy = inf.get("dividendYield")
+
+        if div_rate is not None and out["price"] and out["price"] > 0:
+            cand_dy = safe_round((float(div_rate) / float(out["price"])) * 100, 2)
+        elif t_dy is not None:
+            f_tdy = float(t_dy)
+            cand_dy = safe_round(f_tdy * 100, 2) if f_tdy <= 0.25 else safe_round(f_tdy, 2)
+        elif raw_dy is not None:
+            f_rdy = float(raw_dy)
+            cand_dy = safe_round(f_rdy, 2)
+
+        if cand_dy is not None and 0 <= cand_dy <= 15.0:
+            out["div_yield_pct"] = cand_dy
     except Exception:
         pass
     return out
 
-
-def fetch_dart_disclosures(corp_code, bgn_de=D90_STR, page_count=20):
-    items = []
+def fetch_dart_disclosures(corp_code, bgn_de=D30_STR, page_count=15):
     if not corp_code:
-        return items
+        return []
+    items = []
+    sess = get_session()
     try:
-        dl = session.get(
-            f"{DART_API_BASE}/list.json",
-            params={
-                "crtfc_key": DART_API_KEY,
-                "corp_code": corp_code,
-                "bgn_de": bgn_de,
-                "end_de": TODAY_STR,
-                "page_count": page_count,
-            },
-            timeout=12,
-        ).json()
+        dl = sess.get(f"{DART_API_BASE}/list.json", params={
+            "crtfc_key": DART_API_KEY, "corp_code": corp_code,
+            "bgn_de": bgn_de, "end_de": TODAY_STR, "page_count": page_count
+        }, timeout=12).json()
         if isinstance(dl, dict) and dl.get("status") == "000":
             for d in (dl.get("list") or []):
                 rdt = (d.get("rcept_dt") or "").strip()
                 rnm = (d.get("report_nm") or "").strip()
                 rno = (d.get("rcept_no") or "").strip()
-                is_pos = any(w in rnm for w in POSITIVE_TRIGGERS)
-                is_red = any(w in rnm for w in RED_FLAG_WORDS)
                 items.append({
                     "date": rdt,
                     "title": rnm,
                     "doc_id": rno,
                     "is_today": (rdt == TODAY_STR),
-                    "is_7d": (rdt >= D7_STR),
-                    "is_positive": is_pos,
-                    "is_red_flag": is_red,
-                    "url": f"{DART_VIEW_BASE}{rno}",
+                    "is_trigger": any(w in rnm for w in POSITIVE_TRIGGERS),
+                    "is_red_flag": any(w in rnm for w in RED_FLAG_WORDS),
                 })
     except Exception:
         pass
     return items
 
-
 # ==============================================================================
-# 4. 5개국(KR · US · JP · TW · HK) 신규 특이공시·모멘텀 레이더
+# 6. 코어/관찰 + 10개 권역 ETF + 8개국 30업종 시총 대표주 + 배당성장 Top 10 + 일/주/월 레이더
 # ==============================================================================
-def scan_kr_new_radar(excluded_codes):
-    """OpenDART 최근 30일 전 상장사 공시 스캔 -> 보유·관찰·배당성장·벤치마크 제외 순수 신규 발굴"""
-    radar_map = {}
-    total_events = 0
-    for page in range(1, 7):
-        try:
-            res = session.get(
-                f"{DART_API_BASE}/list.json",
-                params={
-                    "crtfc_key": DART_API_KEY,
-                    "bgn_de": D30_STR,
-                    "end_de": TODAY_STR,
-                    "page_no": page,
-                    "page_count": 100,
-                },
-                timeout=15,
-            ).json()
-            if res.get("status") != "000":
-                break
-            for d in (res.get("list") or []):
-                sc = (d.get("stock_code") or "").strip()
-                cname = (d.get("corp_name") or "").strip()
-                if len(sc) != 6 or sc in excluded_codes or "스팩" in cname:
-                    continue
-                rnm = (d.get("report_nm") or "").strip()
-                rdt = (d.get("rcept_dt") or "").strip()
-                rno = (d.get("rcept_no") or "").strip()
-                if any(w in rnm for w in POSITIVE_TRIGGERS) and not any(w in rnm for w in RED_FLAG_WORDS):
-                    total_events += 1
-                    entry = radar_map.setdefault(sc, {
-                        "ticker": sc,
-                        "name": cname,
-                        "market": "KR",
-                        "events": [],
-                        "daily_cnt": 0,
-                        "weekly_cnt": 0,
-                        "monthly_cnt": 0,
-                        "score": 0,
-                    })
-                    entry["events"].append({"date": rdt, "title": rnm, "doc_id": rno})
-                    entry["monthly_cnt"] += 1
-                    w_score = 3 if any(k in rnm for k in ("공개매수", "소각", "기업가치제고", "대량보유")) else 1
-                    if rdt == TODAY_STR:
-                        entry["daily_cnt"] += 1
-                        entry["score"] += w_score * 3
-                    elif rdt >= D7_STR:
-                        entry["weekly_cnt"] += 1
-                        entry["score"] += w_score * 2
-                    else:
-                        entry["score"] += w_score
-        except Exception:
-            break
-
-    all_hits = list(radar_map.values())
-    daily_top = sorted([x for x in all_hits if x["daily_cnt"] > 0], key=lambda x: x["score"], reverse=True)[:5]
-    weekly_top = sorted([x for x in all_hits if x["weekly_cnt"] > 0 or x["daily_cnt"] > 0], key=lambda x: x["score"], reverse=True)[:5]
-    monthly_top = sorted(all_hits, key=lambda x: (x["monthly_cnt"], x["score"]), reverse=True)[:5]
-
-    seen_enrich = {}
-    for group in (daily_top, weekly_top, monthly_top):
-        for item in group:
-            sc = item["ticker"]
-            if sc not in seen_enrich:
-                seen_enrich[sc] = fetch_kr_realtime(sc)
-            item["metrics"] = seen_enrich[sc]
-            item["events"] = item["events"][:4]
-    return {"total_events": total_events, "daily": daily_top, "weekly": weekly_top, "monthly": monthly_top}
-
-
-def _extract_us_ticker(src):
-    tickers = src.get("tickers") or []
-    for t in tickers:
-        clean = str(t).upper().strip()
-        if clean and "." not in clean and len(clean) <= 5 and clean.isalpha():
-            return clean
-    for disp in (src.get("display_names") or []):
-        m = re.search(r"\(([A-Z]{1,5})\)", str(disp))
-        if m:
-            return m.group(1)
-    return ""
-
-
-def scan_us_new_radar(excluded_tickers):
-    """SEC EDGAR EFTS + Atom RSS 이중 폴백 기반 미국 신규 특이공시(SC 13D, SC TO-T, 8-K) 포착"""
-    us_hits = {}
-    total_events = 0
-    queries = [
-        ('"share repurchase" OR "buyback" OR "tender offer"', "8-K,SC TO-T,SC TO-I"),
-        ('"beneficial ownership" OR "activist"', "SC 13D,SC 13D/A"),
-        ('"special dividend" OR "dividend increase"', "8-K"),
-    ]
-
-    for q_str, forms in queries:
-        try:
-            time.sleep(0.25)
-            resp = session.get(
-                SEC_SEARCH_URL,
-                params={
-                    "q": q_str,
-                    "forms": forms,
-                    "dateRange": "custom",
-                    "startdt": US_D30_DASH,
-                    "enddt": TODAY_DASH,
-                },
-                headers=SEC_HEADERS,
-                timeout=15,
-            )
-            if resp.status_code != 200:
-                print(f"⚠️ [SEC EFTS 응답코드 {resp.status_code}] 쿼리={forms}")
-                continue
-            data = resp.json()
-            for h in ((data.get("hits") or {}).get("hits") or [])[:40]:
-                src = h.get("_source") or {}
-                tkr = _extract_us_ticker(src)
-                if not tkr or tkr in excluded_tickers:
-                    continue
-                fdt = str(src.get("file_date") or "")[:10]
-                fm = str(src.get("form") or "").strip()
-                disp_raw = (src.get("display_names") or [tkr])[0]
-                disp_name = str(disp_raw).split("(")[0].strip() or tkr
-                adsh = str(src.get("adsh") or h.get("_id") or "").split(":")[0].strip()
-
-                total_events += 1
-                entry = us_hits.setdefault(tkr, {
-                    "ticker": tkr,
-                    "name": disp_name,
-                    "market": "US",
-                    "events": [],
-                    "daily_cnt": 0,
-                    "weekly_cnt": 0,
-                    "monthly_cnt": 0,
-                    "score": 0,
-                })
-                entry["events"].append({
-                    "date": fdt,
-                    "title": f"SEC {fm} ({q_str[:22]})",
-                    "doc_id": adsh,
-                })
-                entry["monthly_cnt"] += 1
-                w_pts = 4 if ("13D" in fm or "TO" in fm) else 2
-                if fdt >= US_DAILY_START_DASH:
-                    entry["daily_cnt"] += 1
-                    entry["score"] += w_pts * 3
-                elif fdt >= US_D7_DASH:
-                    entry["weekly_cnt"] += 1
-                    entry["score"] += w_pts * 2
-                else:
-                    entry["score"] += w_pts
-        except Exception as e:
-            print(f"⚠️ [SEC EFTS 예외]: {e}")
-
-    # SEC EFTS 0건 시 SEC 공식 Current Filings Atom RSS 폴백
-    if not us_hits:
-        for form_type in ("SC 13D", "SC TO-T"):
-            try:
-                time.sleep(0.25)
-                rss = session.get(
-                    SEC_RSS_BASE,
-                    params={"action": "getcurrent", "type": form_type, "count": "40", "output": "atom"},
-                    headers=SEC_HEADERS,
-                    timeout=15,
-                )
-                if rss.status_code == 200 and "<entry>" in rss.text:
-                    root = ET.fromstring(rss.text)
-                    ns = {"atom": "http://www.w3.org/2005/Atom"}
-                    for ent in root.findall("atom:entry", ns):
-                        title_txt = ent.findtext("atom:title", default="", namespaces=ns)
-                        updated_txt = ent.findtext("atom:updated", default="", namespaces=ns)[:10]
-                        id_txt = ent.findtext("atom:id", default="", namespaces=ns)
-                        cik_m = re.search(r"\((\d{10})\)", title_txt)
-                        adsh_m = re.search(r"accession-number=([0-9\-]+)", id_txt)
-                        if cik_m:
-                            cik_str = cik_m.group(1)
-                            sub_r = session.get(f"https://data.sec.gov/submissions/CIK{cik_str}.json", headers=SEC_HEADERS, timeout=10)
-                            if sub_r.status_code == 200:
-                                sub_j = sub_r.json()
-                                tkrs = sub_j.get("tickers") or []
-                                tkr = str(tkrs[0]).upper().strip() if tkrs else ""
-                                if tkr and tkr not in excluded_tickers and tkr.isalpha():
-                                    total_events += 1
-                                    entry = us_hits.setdefault(tkr, {
-                                        "ticker": tkr,
-                                        "name": sub_j.get("name", tkr),
-                                        "market": "US",
-                                        "events": [],
-                                        "daily_cnt": 1,
-                                        "weekly_cnt": 1,
-                                        "monthly_cnt": 1,
-                                        "score": 10,
-                                    })
-                                    entry["events"].append({
-                                        "date": updated_txt or TODAY_DASH,
-                                        "title": f"SEC {form_type} (EDGAR RSS)",
-                                        "doc_id": adsh_m.group(1) if adsh_m else cik_str,
-                                    })
-                                    if len(us_hits) >= 5:
-                                        break
-            except Exception as e:
-                print(f"⚠️ [SEC RSS 폴백 예외]: {e}")
-
-    all_us = list(us_hits.values())
-    daily_us = sorted([x for x in all_us if x["daily_cnt"] > 0], key=lambda x: x["score"], reverse=True)[:5]
-    weekly_us = sorted([x for x in all_us if x["weekly_cnt"] > 0 or x["daily_cnt"] > 0], key=lambda x: x["score"], reverse=True)[:5]
-    monthly_us = sorted(all_us, key=lambda x: (x["monthly_cnt"], x["score"]), reverse=True)[:5]
-
-    enriched = {}
-    for grp in (daily_us, weekly_us, monthly_us):
-        for item in grp:
-            tkr = item["ticker"]
-            if tkr not in enriched:
-                enriched[tkr] = fetch_yf_metrics(tkr)
-            item["metrics"] = enriched[tkr]
-            item["events"] = item["events"][:3]
-
-    return {"total_events": total_events, "daily": daily_us, "weekly": weekly_us, "monthly": monthly_us}
-
-
-def scan_asia_3_radar(excluded_tickers):
-    """일본(JP) · 대만(TW) · 홍콩(HK) 주요 감시군 중 일간/주간 급등락(±2.0% 이상) 또는 저PBR 고배당 특이종목 포착"""
-    results = {"JP": [], "TW": [], "HK": []}
-    all_tasks = []
-    for ctry, items in ASIA_RADAR_CANDIDATES.items():
-        for it in items:
-            if it["ticker"] not in excluded_tickers:
-                all_tasks.append((ctry, it))
-
-    def _check(pair):
-        ctry, it = pair
-        m = fetch_yf_metrics(it["ticker"])
-        return ctry, it, m
-
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        for ctry, it, m in ex.map(_check, all_tasks):
-            if m.get("price") is None:
-                continue
-            chg_1d = m.get("chg_1d_pct") or 0.0
-            ret_1m = m.get("ret_1m_pct") or 0.0
-            pbr = m.get("pbr")
-            dy = m.get("div_yield_pct")
-            score = abs(chg_1d) * 2.0 + max(ret_1m, 0) * 0.3
-            reasons = []
-            if abs(chg_1d) >= 2.0:
-                reasons.append(f"일간변동({chg_1d:+.2f}%)")
-            if pbr is not None and pbr <= 1.0:
-                score += 4.0
-                reasons.append(f"저PBR({pbr}배)")
-            if dy is not None and dy >= 3.5:
-                score += 4.0
-                reasons.append(f"고배당({dy}%)")
-            if reasons:
-                results[ctry].append({
-                    "ticker": it["ticker"],
-                    "name": it["name"],
-                    "sector": it["sector"],
-                    "country": ctry,
-                    "metrics": m,
-                    "reasons": reasons,
-                    "score": round(score, 1),
-                })
-
-    for ctry in results:
-        results[ctry].sort(key=lambda x: x["score"], reverse=True)
-    return results
-
-
-# ==============================================================================
-# 5. 배당성장주 우선주 -> 보통주 통합 분류 및 배당 우위 가산점 산출 엔진
-# ==============================================================================
-def build_grouped_dividend_universe(watchlist, code_to_corp):
-    parent_kr_codes = set()
-    for item in watchlist:
-        if item["market"] == "KR":
-            parent_kr_codes.add(item.get("parent_ticker", item["ticker"]))
-
-    kr_metrics_cache = {}
-
-    def _fetch_kr_bundle(sc):
+def collect_core_and_watch(code_to_corp):
+    def _fetch_core_watch(item):
+        sc, meta = item
         rt = fetch_kr_realtime(sc)
-        yf_m = fetch_yf_metrics(f"{sc}.KS")
+        yf_m = fetch_yf_metrics(meta.get("yf_ticker") or f"{sc}.KS")
         if yf_m["price"] is None:
             yf_m = fetch_yf_metrics(f"{sc}.KQ")
-        disc = fetch_dart_disclosures(code_to_corp.get(sc, ""), bgn_de=D30_STR, page_count=10)
+        disc = fetch_dart_disclosures(code_to_corp.get(sc, ""), bgn_de=D90_STR, page_count=15)
+        today_disc = [d for d in disc if d["is_today"]]
+        red_flags = [d for d in disc if d["is_red_flag"] and d["date"] >= D30_STR]
+        return {
+            "ticker": sc,
+            "name": meta["name"],
+            "group": meta["group"],
+            "weight_band": meta["weight_band"],
+            "track": meta["track"],
+            "price": rt["price"] or yf_m["price"],
+            "chg_1d_pct": rt["chg_pct"] if rt["chg_pct"] is not None else yf_m["chg_1d_pct"],
+            "per": rt["per"] or yf_m["per"],
+            "pbr": rt["pbr"] or yf_m["pbr"],
+            "div_yield_pct": rt["div_yield"] if rt["div_yield"] is not None else yf_m["div_yield_pct"],
+            "has_red_flag": len(red_flags) > 0,
+            "red_flags": red_flags[:2],
+            "today_disclosures": today_disc,
+            "latest_disclosure": disc[0] if disc else None,
+        }
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        return list(ex.map(_fetch_core_watch, CORE_WATCH_UNIVERSE.items()))
+
+def collect_region_etfs():
+    def _fetch_region_etf(etf):
+        m = fetch_yf_metrics(etf["ticker"], is_etf=True)
+        return {
+            "region": etf["region"],
+            "ticker": etf["ticker"],
+            "name": etf["name"],
+            "price": m["price"],
+            "chg_1d_pct": m["chg_1d_pct"],
+            "ret_1m_pct": m["ret_1m_pct"],
+            "ret_6m_pct": m["ret_6m_pct"],
+            "per": m["per"],
+            "div_yield_pct": m["div_yield_pct"],
+        }
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        return list(ex.map(_fetch_region_etf, REGION_ETFS))
+
+def collect_country_sector_leaders():
+    """8개국(KR, US, CN, JP, TW, HK, VN, IN) x 30개 업종 시가총액 대표 1종목(총 240종목) 수집 및 추세 요약"""
+    tasks = []
+    for country, rows in COUNTRY_SECTOR_LEADERS.items():
+        for sector, yf_tkr, name in rows:
+            tasks.append((country, sector, yf_tkr, name))
+
+    unique_tickers = list({t[2] for t in tasks})
+    hist_cache = {}
+    try:
+        dl = yf.download(
+            tickers=unique_tickers,
+            period="7mo",
+            interval="1d",
+            group_by="ticker",
+            auto_adjust=True,
+            progress=False,
+            threads=True,
+        )
+        if dl is not None and not dl.empty:
+            for tkr in unique_tickers:
+                try:
+                    sub = dl[tkr] if tkr in dl.columns.get_level_values(0) else None
+                    if sub is not None and "Close" in sub:
+                        closes = sub["Close"].dropna()
+                        if len(closes) >= 1:
+                            p_now = safe_round(closes.iloc[-1], 2)
+                            r_1d = safe_round((closes.iloc[-1] / closes.iloc[-2] - 1) * 100, 2) if len(closes) >= 2 and closes.iloc[-2] > 0 else None
+                            r_1m = safe_round((closes.iloc[-1] / closes.iloc[-22] - 1) * 100, 2) if len(closes) >= 22 and closes.iloc[-22] > 0 else None
+                            r_6m = safe_round((closes.iloc[-1] / closes.iloc[-126] - 1) * 100, 2) if len(closes) >= 126 and closes.iloc[-126] > 0 else (
+                                safe_round((closes.iloc[-1] / closes.iloc[0] - 1) * 100, 2) if len(closes) >= 90 and closes.iloc[0] > 0 else None
+                            )
+                            hist_cache[tkr] = {"price": p_now, "chg_1d_pct": r_1d, "ret_1m_pct": r_1m, "ret_6m_pct": r_6m}
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    missing_tickers = [t for t in unique_tickers if t not in hist_cache or hist_cache[t].get("price") is None]
+    if missing_tickers:
+        def _fb_one(tkr):
+            m = fetch_yf_metrics(tkr, is_etf=True)
+            return tkr, {"price": m["price"], "chg_1d_pct": m["chg_1d_pct"], "ret_1m_pct": m["ret_1m_pct"], "ret_6m_pct": m["ret_6m_pct"]}
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            for tkr, res in ex.map(_fb_one, missing_tickers):
+                hist_cache[tkr] = res
+
+    by_country = {c: [] for c in COUNTRY_SECTOR_LEADERS}
+    by_sector = {}
+    for country, sector, yf_tkr, name in tasks:
+        m = hist_cache.get(yf_tkr, {})
+        r1m = m.get("ret_1m_pct")
+        r6m = m.get("ret_6m_pct")
+        trend = "상승추세" if (r1m is not None and r6m is not None and r1m > 0 and r6m > 0) else (
+            "단기반등" if (r1m is not None and r1m > 0) else (
+                "조정국면" if (r1m is not None and r1m < 0 and (r6m is None or r6m >= 0)) else (
+                    "하락추세" if (r1m is not None and r1m < 0) else "N/A"
+                )
+            )
+        )
+        rec = {
+            "country": country,
+            "sector": sector,
+            "ticker": yf_tkr,
+            "name": name,
+            "price": m.get("price"),
+            "chg_1d_pct": m.get("chg_1d_pct"),
+            "ret_1m_pct": r1m,
+            "ret_6m_pct": r6m,
+            "trend": trend,
+        }
+        by_country[country].append(rec)
+        by_sector.setdefault(sector, []).append(rec)
+
+    country_summaries = []
+    for country, rows in by_country.items():
+        valid_1m = [r["ret_1m_pct"] for r in rows if r["ret_1m_pct"] is not None]
+        valid_6m = [r["ret_6m_pct"] for r in rows if r["ret_6m_pct"] is not None]
+        sorted_1m = sorted([r for r in rows if r["ret_1m_pct"] is not None], key=lambda x: x["ret_1m_pct"], reverse=True)
+        country_summaries.append({
+            "country": country,
+            "total_sectors": len(rows),
+            "priced_count": sum(1 for r in rows if r["price"] is not None),
+            "up_1m_count": sum(1 for v in valid_1m if v > 0),
+            "avg_1m_pct": safe_round(sum(valid_1m) / len(valid_1m), 2) if valid_1m else None,
+            "avg_6m_pct": safe_round(sum(valid_6m) / len(valid_6m), 2) if valid_6m else None,
+            "top3_1m": [{"sector": r["sector"], "name": r["name"], "ticker": r["ticker"], "ret_1m_pct": r["ret_1m_pct"], "ret_6m_pct": r["ret_6m_pct"]} for r in sorted_1m[:3]],
+            "bottom3_1m": [{"sector": r["sector"], "name": r["name"], "ticker": r["ticker"], "ret_1m_pct": r["ret_1m_pct"], "ret_6m_pct": r["ret_6m_pct"]} for r in sorted_1m[-3:]],
+        })
+
+    sector_matrix = []
+    for sector, rows in by_sector.items():
+        valid_1m = [r["ret_1m_pct"] for r in rows if r["ret_1m_pct"] is not None]
+        valid_6m = [r["ret_6m_pct"] for r in rows if r["ret_6m_pct"] is not None]
+        best_c = max([r for r in rows if r["ret_1m_pct"] is not None], key=lambda x: x["ret_1m_pct"], default=None)
+        leaders_by_cc = {
+            r["country"]: f"{r['name']}({r['ret_1m_pct']:+.1f}%)" if r["ret_1m_pct"] is not None else f"{r['name']}(N/A)"
+            for r in rows
+        }
+        sector_matrix.append({
+            "sector": sector,
+            "global_avg_1m_pct": safe_round(sum(valid_1m) / len(valid_1m), 2) if valid_1m else None,
+            "global_avg_6m_pct": safe_round(sum(valid_6m) / len(valid_6m), 2) if valid_6m else None,
+            "strongest_market": f"{best_c['country']} {best_c['name']} ({best_c['ret_1m_pct']:+.1f}%)" if best_c else "N/A",
+            "leaders_1m": leaders_by_cc,
+        })
+    sector_matrix.sort(key=lambda x: (x["global_avg_1m_pct"] is not None, x["global_avg_1m_pct"] or -999), reverse=True)
+
+    return {
+        "meta": {"countries": 8, "sectors_per_country": 30, "total_leaders": len(tasks)},
+        "country_summaries": country_summaries,
+        "sector_matrix_30": sector_matrix,
+        "full_leaders_by_country": by_country,
+    }
+
+def build_dividend_top10(watchlist, code_to_corp):
+    kr_yf_map = {}
+    for it in watchlist:
+        if it["market"] == "KR":
+            kr_yf_map[it["ticker"]] = it.get("yf_ticker") or f"{it['ticker']}.KS"
+            p_tkr = it.get("parent_ticker", it["ticker"])
+            if p_tkr not in kr_yf_map:
+                kr_yf_map[p_tkr] = f"{p_tkr}.KS"
+
+    kr_cache = {}
+    def _fetch_kr_div(sc):
+        rt = fetch_kr_realtime(sc)
+        yf_m = fetch_yf_metrics(kr_yf_map.get(sc, f"{sc}.KS"))
+        if yf_m["price"] is None:
+            alt = f"{sc}.KQ" if kr_yf_map.get(sc, "").endswith(".KS") else f"{sc}.KS"
+            yf_m = fetch_yf_metrics(alt)
+        disc = fetch_dart_disclosures(code_to_corp.get(sc, ""), bgn_de=D30_STR, page_count=8)
         return sc, rt, yf_m, disc
 
-    all_kr_codes = set(item["ticker"] for item in watchlist if item["market"] == "KR") | parent_kr_codes
     with ThreadPoolExecutor(max_workers=8) as ex:
-        for sc, rt, yf_m, disc in ex.map(_fetch_kr_bundle, all_kr_codes):
-            kr_metrics_cache[sc] = {"rt": rt, "yf": yf_m, "disc": disc}
+        for sc, rt, yf_m, disc in ex.map(_fetch_kr_div, kr_yf_map.keys()):
+            kr_cache[sc] = {"rt": rt, "yf": yf_m, "disc": disc}
 
-    us_cn_items = [item for item in watchlist if item["market"] != "KR"]
-    global_metrics_cache = {}
+    non_kr = [it for it in watchlist if it["market"] != "KR"]
+    global_cache = {}
     with ThreadPoolExecutor(max_workers=8) as ex:
-        futs = {ex.submit(fetch_yf_metrics, it.get("yf_ticker", it["ticker"])): it["ticker"] for it in us_cn_items}
+        futs = {ex.submit(fetch_yf_metrics, it.get("yf_ticker") or it["ticker"]): it["ticker"] for it in non_kr}
         for fut in as_completed(futs):
-            tkr = futs[fut]
-            global_metrics_cache[tkr] = fut.result()
+            global_cache[futs[fut]] = fut.result()
 
     grouped = {}
-    for item in watchlist:
-        mkt = item["market"]
-        tkr = item["ticker"]
-        p_tkr = item.get("parent_ticker", tkr)
-        p_name = item.get("parent_name", item["name"])
-        is_pref = bool(item.get("is_preferred", False))
+    for it in watchlist:
+        mkt = it["market"]
+        tkr = it["ticker"]
+        p_tkr = it.get("parent_ticker", tkr)
+        p_name = it.get("parent_name", it["name"])
+        is_pref = bool(it.get("is_preferred", False)) or it.get("track") == "PREF_SPREAD"
 
         grp = grouped.setdefault(p_tkr, {
             "parent_ticker": p_tkr,
             "parent_name": p_name,
             "market": mkt,
-            "sector": item.get("sector", ""),
+            "exchange": it.get("exchange", ""),
+            "sector": it.get("sector", ""),
+            "eval_profile": it.get("eval_profile", "") if not is_pref else "KR_OPERATING",
+            "layer": it.get("layer", "L3"),
+            "is_held": bool(it.get("is_held", False)),
             "common_metrics": {},
             "preferred_variants": [],
             "disclosures_30d": [],
-            "unusual_flags": [],
+            "flags": []
         })
 
-        if mkt == "KR":
-            bundle = kr_metrics_cache.get(tkr, {})
-            rt, yf_m = bundle.get("rt", {}), bundle.get("yf", {})
-            price = rt.get("price") or yf_m.get("price")
-            dy = rt.get("div_yield") if rt.get("div_yield") is not None else yf_m.get("div_yield_pct")
-            chg_1d = rt.get("chg_pct") if rt.get("chg_pct") is not None else yf_m.get("chg_1d_pct")
+        if it.get("layer") == "L2+L3":
+            grp["layer"] = "L2+L3"
+        if it.get("is_held"):
+            grp["is_held"] = True
+        if not is_pref and it.get("eval_profile"):
+            grp["eval_profile"] = it["eval_profile"]
 
+        if mkt == "KR":
             if not grp["common_metrics"]:
-                p_bundle = kr_metrics_cache.get(p_tkr, {})
-                p_rt, p_yf = p_bundle.get("rt", {}), p_bundle.get("yf", {})
+                pb = kr_cache.get(p_tkr, {})
+                prt, pyf = pb.get("rt", {}), pb.get("yf", {})
                 grp["common_metrics"] = {
-                    "price": p_rt.get("price") or p_yf.get("price"),
-                    "chg_1d_pct": p_rt.get("chg_pct") if p_rt.get("chg_pct") is not None else p_yf.get("chg_1d_pct"),
-                    "ret_1m_pct": p_yf.get("ret_1m_pct"),
-                    "ret_6m_pct": p_yf.get("ret_6m_pct"),
-                    "per": p_rt.get("per") or p_yf.get("per"),
-                    "pbr": p_rt.get("pbr") or p_yf.get("pbr"),
-                    "roe_pct": p_yf.get("roe_pct"),
-                    "div_yield_pct": p_rt.get("div_yield") if p_rt.get("div_yield") is not None else p_yf.get("div_yield_pct"),
+                    "price": prt.get("price") or pyf.get("price"),
+                    "chg_1d_pct": prt.get("chg_pct") if prt.get("chg_pct") is not None else pyf.get("chg_1d_pct"),
+                    "per": prt.get("per") or pyf.get("per"),
+                    "pbr": prt.get("pbr") or pyf.get("pbr"),
+                    "roe_pct": pyf.get("roe_pct"),
+                    "div_yield_pct": prt.get("div_yield") if prt.get("div_yield") is not None else pyf.get("div_yield_pct"),
                 }
-                grp["disclosures_30d"] = p_bundle.get("disc", [])[:4]
+                grp["disclosures_30d"] = pb.get("disc", [])[:3]
 
             if is_pref:
+                b = kr_cache.get(tkr, {})
+                brt, byf = b.get("rt", {}), b.get("yf", {})
+                p_price = brt.get("price") or byf.get("price")
+                p_dy = brt.get("div_yield") if brt.get("div_yield") is not None else byf.get("div_yield_pct")
                 c_price = grp["common_metrics"].get("price")
                 c_dy = grp["common_metrics"].get("div_yield_pct")
-                discount_pct = safe_round((1 - price / c_price) * 100, 1) if (price and c_price) else None
-                dy_spread = safe_round(dy - c_dy, 2) if (dy is not None and c_dy is not None) else None
-                bonus_pts = 0.0
-                if dy_spread and dy_spread > 0:
-                    bonus_pts += dy_spread * 3.0
-                if discount_pct and discount_pct > 0:
-                    bonus_pts += discount_pct * 0.1
-                bonus_pts = min(10.0, round(bonus_pts, 1))
-
+                disc_pct = safe_round((1 - p_price / c_price) * 100, 1) if (p_price and c_price and c_price > 0) else None
+                dy_sprd = safe_round(p_dy - c_dy, 2) if (p_dy is not None and c_dy is not None) else None
+                bonus = 0.0
+                if dy_sprd and dy_sprd > 0:
+                    bonus += dy_sprd * 2.5
+                if disc_pct and disc_pct > 0:
+                    bonus += disc_pct * 0.06
+                bonus = min(10.0, round(bonus, 1))
                 grp["preferred_variants"].append({
-                    "ticker": tkr,
-                    "name": item["name"],
-                    "price": price,
-                    "chg_1d_pct": chg_1d,
-                    "div_yield_pct": dy,
-                    "common_discount_pct": discount_pct,
-                    "div_yield_spread_pct": dy_spread,
-                    "pref_bonus_score": bonus_pts,
+                    "ticker": tkr, "name": it["name"], "div_yield_pct": p_dy,
+                    "discount_pct": disc_pct, "dy_spread_pct": dy_sprd, "bonus": bonus
                 })
         else:
-            gm = global_metrics_cache.get(tkr, {})
-            grp["common_metrics"] = gm
+            grp["common_metrics"] = global_cache.get(tkr, {})
 
-        cm = grp["common_metrics"]
-        if cm.get("chg_1d_pct") is not None and abs(cm["chg_1d_pct"]) >= 4.0:
-            grp["unusual_flags"].append(f"일간급등락({cm['chg_1d_pct']:+.1f}%)")
-        for d in grp["disclosures_30d"]:
-            if d.get("is_today"):
-                grp["unusual_flags"].append(f"금일공시:{d['title']}")
-            elif d.get("is_red_flag"):
-                grp["unusual_flags"].append(f"RedFlag:{d['title']}")
-
-    scored_groups = []
+    scored = []
     for p_tkr, g in grouped.items():
         cm = g["common_metrics"]
-        pbr = cm.get("pbr")
-        per = cm.get("per")
-        dy = cm.get("div_yield_pct")
-        roe = cm.get("roe_pct")
+        pbr, per, dy, roe = cm.get("pbr"), cm.get("per"), cm.get("div_yield_pct"), cm.get("roe_pct")
+        prof = g.get("eval_profile", "")
 
-        s_val = 30 if (pbr and pbr <= 0.8) else (22 if (pbr and pbr <= 1.2) else (15 if (per and per <= 12) else 10))
-        s_div = 35 if (dy and dy >= 5.0) else (28 if (dy and dy >= 3.5) else (20 if (dy and dy >= 2.0) else 10))
-        s_roe = 25 if (roe and roe >= 12.0) else (18 if (roe and roe >= 8.0) else 12)
-        base_score = s_val + s_div + s_roe
+        if prof in ("FINANCIAL", "HOLDCO_ASSET"):
+            s_pbr = 22.0 if (pbr and pbr <= 0.35) else (19.0 if (pbr and pbr <= 0.50) else (15.0 if (pbr and pbr <= 0.75) else (10.0 if (pbr and pbr <= 1.00) else 5.0)))
+            s_per = 15.0 if (per and per <= 6.0) else (12.0 if (per and per <= 9.0) else (9.0 if (per and per <= 13.0) else (6.0 if (per and per <= 18.0) else 3.0)))
+            s_div = min(40.0, round(dy * 4.2, 1)) if (dy and dy > 0) else 5.0
+            s_roe = min(23.0, round(roe * 1.4, 1)) if (roe and roe > 0) else 12.0
+        elif prof == "US_DIV_GROWTH":
+            s_pbr = 15.0 if (pbr and pbr <= 1.50) else (12.0 if (pbr and pbr <= 3.00) else (9.0 if (pbr and pbr <= 6.00) else 6.0))
+            s_per = 18.0 if (per and per <= 12.0) else (15.0 if (per and per <= 16.0) else (11.0 if (per and per <= 22.0) else 6.0))
+            s_div = min(42.0, round(dy * 5.2, 1)) if (dy and dy > 0) else 5.0
+            s_roe = min(25.0, round(roe * 1.0, 1)) if (roe and roe > 0) else 12.5
+        else:
+            s_pbr = 20.0 if (pbr and pbr <= 0.35) else (17.0 if (pbr and pbr <= 0.50) else (14.0 if (pbr and pbr <= 0.80) else (10.0 if (pbr and pbr <= 1.20) else 5.0)))
+            s_per = 15.0 if (per and per <= 6.0) else (12.0 if (per and per <= 10.0) else (9.0 if (per and per <= 15.0) else (6.0 if (per and per <= 22.0) else 3.0)))
+            s_div = min(40.0, round(dy * 4.2, 1)) if (dy and dy > 0) else 5.0
+            s_roe = min(25.0, round(roe * 1.2, 1)) if (roe and roe > 0) else 12.5
 
-        max_pref_bonus = max([pv["pref_bonus_score"] for pv in g["preferred_variants"]], default=0.0)
-        if max_pref_bonus > 0:
-            g["unusual_flags"].append(f"우선주배당우위(+{max_pref_bonus}점)")
+        has_rf = False
+        for d in g["disclosures_30d"]:
+            if d.get("is_today"):
+                g["flags"].append(f"금일공시:{d['title']}")
+            if d.get("is_red_flag"):
+                has_rf = True
+                g["flags"].append(f"RedFlag:{d['title']}")
+
+        rf_penalty = -5.0 if has_rf else 0.0
+        base_score = round(max(0.0, s_pbr + s_per + s_div + s_roe + rf_penalty), 1)
+        pref_bonus = max([pv["bonus"] for pv in g["preferred_variants"]], default=0.0)
+
+        if g["is_held"]:
+            g["flags"].append("코어·관찰보유(L2+L3)")
+        if pref_bonus > 0:
+            g["flags"].append(f"우선주우위(+{pref_bonus}점)")
 
         g["base_score"] = base_score
-        g["pref_bonus"] = max_pref_bonus
-        g["final_score"] = round(base_score + max_pref_bonus, 1)
-        g["unusual_flags"] = list(dict.fromkeys(g["unusual_flags"]))
-        scored_groups.append(g)
+        g["pref_bonus"] = pref_bonus
+        g["final_score"] = round(base_score + pref_bonus, 1)
+        g["flags"] = list(dict.fromkeys(g["flags"]))
+        scored.append(g)
 
-    scored_groups.sort(key=lambda x: x["final_score"], reverse=True)
-    return scored_groups
+    scored.sort(key=lambda x: x["final_score"], reverse=True)
+    return scored[:10], len(watchlist), len(grouped)
 
+def _classify_trigger_weight(report_nm):
+    if any(k in report_nm for k in ("공개매수", "소각", "기업가치제고")):
+        return 4, "자사주소각/밸류업/공개매수 (4점)"
+    if "대량보유" in report_nm or "최대주주변경" in report_nm:
+        return 3, "지분변동/행동주의/최대주주 (3점)"
+    if "배당" in report_nm or "자기주식" in report_nm:
+        return 3, "배당/자사주취득 (3점)"
+    return 2, "대규모수주/단일판매 (2점)"
+
+def scan_kr_new_radar(excluded_codes):
+    """최근 30일 DART 공시를 스캔하되 일간(당일)/주간(7일)/월간(30일) 단위로 분리하고 레퍼런스·근거를 명시"""
+    radar_map = {}
+    sess = get_session()
+    for page in range(1, 16):
+        try:
+            res = sess.get(f"{DART_API_BASE}/list.json", params={
+                "crtfc_key": DART_API_KEY, "bgn_de": D30_STR, "end_de": TODAY_STR,
+                "page_no": page, "page_count": 100
+            }, timeout=12).json()
+            if res.get("status") != "000":
+                break
+            rows = res.get("list") or []
+            if not rows:
+                break
+            for d in rows:
+                sc = (d.get("stock_code") or "").strip()
+                cname = (d.get("corp_name") or "").strip()
+                if len(sc) != 6 or sc in excluded_codes or "스팩" in cname or "리츠" in cname:
+                    continue
+                rnm = (d.get("report_nm") or "").strip()
+                rdt = (d.get("rcept_dt") or "").strip()
+                rno = (d.get("rcept_no") or "").strip()
+
+                entry = radar_map.setdefault(sc, {
+                    "ticker": sc,
+                    "name": cname,
+                    "pos_events": [],
+                    "red_flags": [],
+                })
+
+                if any(w in rnm for w in RED_FLAG_WORDS):
+                    entry["red_flags"].append({
+                        "date": rdt,
+                        "title": rnm,
+                        "doc_id": rno,
+                        "url": f"{DART_VIEW_BASE}{rno}",
+                    })
+                    continue
+
+                if any(w in rnm for w in POSITIVE_TRIGGERS):
+                    pts, category_label = _classify_trigger_weight(rnm)
+                    entry["pos_events"].append({
+                        "date": rdt,
+                        "title": rnm,
+                        "doc_id": rno,
+                        "url": f"{DART_VIEW_BASE}{rno}",
+                        "pts": pts,
+                        "category": category_label,
+                    })
+        except Exception:
+            break
+
+    daily_list, weekly_list, monthly_list = [], [], []
+    for sc, item in radar_map.items():
+        if item["red_flags"] or not item["pos_events"]:
+            continue
+        ev_sorted = sorted(item["pos_events"], key=lambda e: e["date"], reverse=True)
+
+        ev_daily = [e for e in ev_sorted if e["date"] == TODAY_STR]
+        ev_weekly = [e for e in ev_sorted if e["date"] >= D7_STR]
+        ev_monthly = [e for e in ev_sorted if e["date"] >= D30_STR]
+
+        if ev_daily:
+            d_score = sum(e["pts"] for e in ev_daily)
+            daily_list.append({
+                "horizon": "일간 (Daily: 당일)",
+                "ticker": sc,
+                "name": item["name"],
+                "score": d_score,
+                "event_count": len(ev_daily),
+                "rationale": f"금일({TODAY_STR}) 핵심 트리거 {len(ev_daily)}건 발생 ({', '.join(dict.fromkeys(e['category'] for e in ev_daily))})",
+                "references": ev_daily[:3],
+            })
+
+        if ev_weekly:
+            w_score = sum(e["pts"] for e in ev_weekly)
+            active_days = len({e["date"] for e in ev_weekly})
+            weekly_list.append({
+                "horizon": "주간 (Weekly: 최근 7일)",
+                "ticker": sc,
+                "name": item["name"],
+                "score": w_score,
+                "event_count": len(ev_weekly),
+                "rationale": f"최근 7일({D7_STR}~{TODAY_STR}) {active_days}거래일간 누적 {len(ev_weekly)}건 공시 ({', '.join(dict.fromkeys(e['category'] for e in ev_weekly))})",
+                "references": ev_weekly[:3],
+            })
+
+        if ev_monthly:
+            m_score = sum(e["pts"] for e in ev_monthly)
+            active_days_m = len({e["date"] for e in ev_monthly})
+            monthly_list.append({
+                "horizon": "월간 (Monthly: 최근 30일)",
+                "ticker": sc,
+                "name": item["name"],
+                "score": m_score,
+                "event_count": len(ev_monthly),
+                "rationale": f"최근 30일({D30_STR}~{TODAY_STR}) {active_days_m}거래일간 반복 트리거 {len(ev_monthly)}건 ({', '.join(dict.fromkeys(e['category'] for e in ev_monthly))})",
+                "references": ev_monthly[:3],
+            })
+
+    daily_top = sorted(daily_list, key=lambda x: (x["score"], x["event_count"]), reverse=True)[:5]
+    weekly_top = sorted(weekly_list, key=lambda x: (x["score"], x["event_count"]), reverse=True)[:5]
+    monthly_top = sorted(monthly_list, key=lambda x: (x["score"], x["event_count"]), reverse=True)[:5]
+
+    enriched = {}
+    for grp in (daily_top, weekly_top, monthly_top):
+        for it in grp:
+            sc = it["ticker"]
+            if sc not in enriched:
+                enriched[sc] = fetch_kr_realtime(sc)
+            it["metrics"] = enriched[sc]
+
+    return {
+        "scan_window": {"daily": TODAY_STR, "weekly": f"{D7_STR}~{TODAY_STR}", "monthly": f"{D30_STR}~{TODAY_STR}"},
+        "daily": daily_top,
+        "weekly": weekly_top,
+        "monthly": monthly_top,
+    }
 
 # ==============================================================================
-# 6. 6개국 주요 5선 (개별 30종목) 전수 분석 데이터 수집
+# 6-B. SEC EDGAR 공시 레이더 기반 미국 신규 종목발굴 엔진 (고도화 반영)
 # ==============================================================================
-def collect_benchmarks_30(code_to_corp):
-    def _worker(b):
-        ym = fetch_yf_metrics(b["ticker"])
-        disc = []
-        if b["country"] == "KR":
-            rt = fetch_kr_realtime(b["code"])
-            if rt.get("price"):
-                ym["price"] = rt["price"]
-            if rt.get("chg_pct") is not None:
-                ym["chg_1d_pct"] = rt["chg_pct"]
-            if rt.get("per"):
-                ym["per"] = rt["per"]
-            if rt.get("pbr"):
-                ym["pbr"] = rt["pbr"]
-            if rt.get("div_yield") is not None:
-                ym["div_yield_pct"] = rt["div_yield"]
-            disc = fetch_dart_disclosures(code_to_corp.get(b["code"], ""), bgn_de=D30_STR, page_count=5)[:3]
-        return {**b, "metrics": ym, "recent_disclosures": disc}
+SEC_SPAC_BLOCKWORDS = ("ACQUISITION CORP", "SPAC", "MERGER SUB", "BLANK CHECK", "TRUST UNITS")
 
-    with ThreadPoolExecutor(max_workers=10) as ex:
-        return list(ex.map(_worker, GLOBAL_BENCHMARKS_30))
+def resolve_sec_issuer(src, cik_map):
+    """
+    SEC EFTS 검색 hit에서 피투자 대상 기업(Target/Issuer)의 티커·기업명·CIK를 정확히 추출.
+    - SC 13D / SC 13D/A / SC TO-T 공시는 ciks[0]이 제출자(행동주의 펀드/인수자)이고
+      ciks[-1]이 피투자 대상 기업(Subject Company)이므로 역순(ciks[::-1])으로 우선 탐색.
+    """
+    ciks = [str(c).strip().zfill(10) for c in (src.get("ciks") or []) if str(c).strip()]
+    form_type = str(src.get("form", "")).upper()
+    ordered_ciks = list(reversed(ciks)) if (len(ciks) >= 2 and ("13D" in form_type or "TO-T" in form_type)) else ciks
 
+    for cik_10 in ordered_ciks:
+        if cik_10 in cik_map:
+            info = cik_map[cik_10]
+            return info["ticker"], info["title"], cik_10
+
+    tickers = src.get("tickers") or []
+    if tickers and str(tickers[-1]).strip():
+        tkr = str(tickers[-1]).strip().upper()
+        dn = (src.get("display_names") or [tkr])[-1]
+        return tkr, str(dn).split("(")[0].strip(), (ordered_ciks[0] if ordered_ciks else "")
+
+    for dn in reversed(src.get("display_names") or []):
+        for cand in re.findall(r"\(([A-Z]{1,5}(?:-[A-Z])?)\)", str(dn)):
+            if cand != "CIK":
+                return cand, str(dn).split("(")[0].strip(), (ordered_ciks[0] if ordered_ciks else "")
+    return "", "", ""
+
+def _classify_sec_catalyst(form_type, items_list):
+    """SEC 서식 및 8-K 항목번호에 따른 특수상황 촉매 등급과 기본 점수 반환"""
+    ft = form_type.upper()
+    items_str = ",".join(str(x) for x in (items_list or []))
+    if "TO-I" in ft:
+        return 5.0, "기업 자체 자사주 공개매수(Issuer Tender Offer · SC TO-I)"
+    if "TO-T" in ft:
+        return 5.0, "외부 공개매수(Third-Party Tender Offer · SC TO-T)"
+    if "13D/A" in ft:
+        return 4.5, "5% 이상 행동주의 지분확대·주주서한 변경공시(SC 13D/A)"
+    if "13D" in ft:
+        return 4.0, "5% 이상 행동주의·경영참여 신규 대량지분 취득(SC 13D)"
+    if "DEF 14A" in ft:
+        return 2.5, "주주총회 위임장·주주제안/자본배분 안건(DEF 14A)"
+    item_note = f" [Item {items_str}]" if items_str else ""
+    return 3.0, f"자사주 매입(Buyback)·특별배당·공개매수 주요사항(8-K{item_note})"
+
+def scan_us_new_radar(excluded_tickers, cik_map):
+    """
+    미국 SEC EDGAR 공식 공개 API(API 키 불필요)로 4대 특수상황 트랙을 스캔하고,
+    SPAC·동전주·초소형주를 필터링한 뒤 [공시 촉매 점수 + 저밸류/주주환원 가산점]으로
+    일간(48h)·주간(7일)·월간(30일) 각 Top 5 신규 종목을 발굴.
+    """
+    yf_cache = {}
+
+    def _get_us_metrics_cached(tkr):
+        if tkr not in yf_cache:
+            yf_cache[tkr] = fetch_yf_metrics(tkr)
+        return yf_cache[tkr]
+
+    def _query_sec(start_dash, horizon_label, limit=5):
+        cand_map = {}
+        sess = get_session()
+        queries = [
+            # 트랙 1: 공개매수(SC TO-T / SC TO-I) 및 행동주의 대량지분(SC 13D / SC 13D/A)
+            {
+                "forms": "SC TO-T,SC TO-I,SC 13D,SC 13D/A",
+                "dateRange": "custom",
+                "startdt": start_dash,
+                "enddt": TODAY_DASH,
+                "sort": "desc",
+                "from": 0,
+            },
+            # 트랙 2: 8-K 주요사항보고서 중 자사주 매입(share repurchase / buyback) 및 공개매수·특별배당
+            {
+                "q": '"share repurchase" OR "stock buyback" OR "tender offer" OR "special dividend"',
+                "forms": "8-K",
+                "dateRange": "custom",
+                "startdt": start_dash,
+                "enddt": TODAY_DASH,
+                "sort": "desc",
+                "from": 0,
+            },
+            # 트랙 3: DEF 14A 주주총회 안건 중 자본배분·주주제안·전략적 대안 검토
+            {
+                "q": '"strategic alternatives" OR "capital allocation" OR "shareholder proposal"',
+                "forms": "DEF 14A",
+                "dateRange": "custom",
+                "startdt": start_dash,
+                "enddt": TODAY_DASH,
+                "sort": "desc",
+                "from": 0,
+            },
+        ]
+
+        for params in queries:
+            try:
+                resp = sess.get(SEC_SEARCH_URL, params=params, headers=SEC_HEADERS, timeout=14).json()
+                hits = (resp.get("hits") or {}).get("hits") or []
+                for h in hits[:50]:
+                    src = h.get("_source") or {}
+                    tkr, issuer_name, cik_10 = resolve_sec_issuer(src, cik_map)
+                    if not tkr or tkr in excluded_tickers or "." in tkr:
+                        continue
+                    upper_name = (issuer_name or "").upper()
+                    if any(bw in upper_name for bw in SEC_SPAC_BLOCKWORDS):
+                        continue
+
+                    form_type = str(src.get("form", "")).strip()
+                    filed_at = str(src.get("file_date", "")).strip()
+                    adsh = str(src.get("adsh", "")).strip()
+                    items_list = src.get("items") or []
+                    adsh_nodash = adsh.replace("-", "")
+                    cik_num = str(int(cik_10)) if cik_10.isdigit() else ""
+                    sec_url = f"{SEC_ARCHIVE_BASE}/{cik_num}/{adsh_nodash}/{adsh}-index.htm" if (cik_num and adsh) else ""
+
+                    cat_pts, cat_desc = _classify_sec_catalyst(form_type, items_list)
+
+                    entry = cand_map.setdefault(tkr, {
+                        "horizon": horizon_label,
+                        "ticker": tkr,
+                        "name": issuer_name or tkr,
+                        "catalyst_score": 0.0,
+                        "filings": [],
+                        "seen_adsh": set(),
+                    })
+                    if adsh and adsh not in entry["seen_adsh"]:
+                        entry["seen_adsh"].add(adsh)
+                        entry["catalyst_score"] = round(entry["catalyst_score"] + cat_pts, 1)
+                        entry["filings"].append({
+                            "date": filed_at,
+                            "form": form_type,
+                            "doc_id": adsh,
+                            "url": sec_url,
+                            "pts": cat_pts,
+                            "desc": cat_desc,
+                        })
+                time.sleep(0.15)
+            except Exception as e:
+                print(f"⚠️ SEC EDGAR 조회 경고 ({horizon_label}): {e}")
+
+        # 시세·밸류에이션 검증 및 멀티팩터(촉매 + 저밸류/주주환원) 랭킹
+        ranked = []
+        # 촉매 점수 상위 18개 후보만 추려 yfinance 조회 속도 최적화
+        pre_sorted = sorted(cand_map.values(), key=lambda x: x["catalyst_score"], reverse=True)[:18]
+        for item in pre_sorted:
+            tkr = item["ticker"]
+            yf_m = _get_us_metrics_cached(tkr)
+            price = yf_m.get("price")
+            mcap_m = yf_m.get("market_cap_m")
+            # 동전주($5 미만) 및 초소형주($300M 미만) 배제
+            if price is None or price < 5.0:
+                continue
+            if mcap_m is not None and mcap_m < 300.0:
+                continue
+
+            pbr = yf_m.get("pbr")
+            per = yf_m.get("per")
+            roe = yf_m.get("roe_pct")
+            dy = yf_m.get("div_yield_pct")
+
+            val_bonus = 0.0
+            val_tags = []
+            if pbr is not None and pbr <= 1.5:
+                val_bonus += 1.5
+                val_tags.append(f"저PBR({pbr}x)")
+            if per is not None and 0 < per <= 15.0:
+                val_bonus += 1.5
+                val_tags.append(f"저PER({per}x)")
+            if roe is not None and roe >= 10.0:
+                val_bonus += 1.0
+                val_tags.append(f"우량ROE({roe}%)")
+            if dy is not None and dy >= 2.0:
+                val_bonus += 1.0
+                val_tags.append(f"배당({dy}%)")
+
+            total_score = round(item["catalyst_score"] + val_bonus, 1)
+            filings_sorted = sorted(item["filings"], key=lambda f: (f["pts"], f["date"]), reverse=True)
+            primary_f = filings_sorted[0]
+            val_note = f" + 가치보너스({', '.join(val_tags)})" if val_tags else ""
+
+            ranked.append({
+                "horizon": horizon_label,
+                "ticker": tkr,
+                "name": item["name"],
+                "sector": yf_m.get("sector") or "N/A",
+                "market_cap_m": mcap_m,
+                "score": total_score,
+                "filing_count": len(filings_sorted),
+                "form": primary_f["form"],
+                "filed_at": primary_f["date"],
+                "doc_id": primary_f["doc_id"],
+                "url": primary_f["url"],
+                "rationale": f"{primary_f['desc']} (총 {len(filings_sorted)}건 공시 · 종합 {total_score}점{val_note})",
+                "references": [
+                    {
+                        "date": f["date"],
+                        "form": f["form"],
+                        "doc_id": f["doc_id"],
+                        "url": f["url"],
+                        "desc": f["desc"],
+                    }
+                    for f in filings_sorted[:3]
+                ],
+                "metrics": {
+                    "price": price,
+                    "chg_1d_pct": yf_m.get("chg_1d_pct"),
+                    "per": per,
+                    "pbr": pbr,
+                    "roe_pct": roe,
+                    "div_yield_pct": dy,
+                },
+            })
+
+        ranked.sort(key=lambda x: (x["score"], x["filing_count"]), reverse=True)
+        return ranked[:limit]
+
+    return {
+        "scan_window": {
+            "daily": f"{D2_DASH}~{TODAY_DASH} (미국 시차 반영 최근 48h)",
+            "weekly": f"{D7_DASH}~{TODAY_DASH}",
+            "monthly": f"{D30_DASH}~{TODAY_DASH}",
+        },
+        "daily": _query_sec(D2_DASH, "일간 (Daily: 미국 최근 48h)", limit=5),
+        "weekly": _query_sec(D7_DASH, "주간 (Weekly: 최근 7일)", limit=5),
+        "monthly": _query_sec(D30_DASH, "월간 (Monthly: 최근 30일)", limit=5),
+    }
 
 # ==============================================================================
-# 7. 실질 데이터 무결성 기반 자동 감사 검증기 (Auto-Audit Verifier)
+# 7. Gemini 다중 모델 폴백 라우터 + Google Docs + 네이버 메일 + 리포트 백업
 # ==============================================================================
-def run_auto_audit(report_text, payload, docs_status):
-    warnings = []
-    for sec in ("## 1.", "## 2.", "## 3.", "## 4."):
-        if sec not in report_text:
-            warnings.append(f"섹션누락({sec})")
+def generate_ai_report(payload):
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    candidate_models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.8-pro"]
+    prompt = f"""
+너는 가치투자 대가 4인(워렌 버핏, 찰리 멍거, 단융핑, 리루)의 'AI 버크셔' 위원회이자,
+증거기반 특수상황 감사관('깐깐한 김이사')이다.
 
-    core_list = payload.get("section1_core_and_watchlist_8", [])
-    core_missing = [c["name"] for c in core_list if (c.get("metrics") or {}).get("price") is None]
-    if core_missing:
-        warnings.append(f"코어현재가결측({','.join(core_missing)})")
+[엄격한 작성 원칙]:
+1. 절대 투자금액(원화/외화 평가액·주수)은 일절 표기하지 말고, 상대 비중(%)·멀티플(PER/PBR)·배당률(%)·수익률(%) 기준으로만 작성하라.
+2. 원장에 없는 수치는 절대 추정하지 말고 'N/A'로 표기하라.
+3. 섹션 1(기존 유니버스 내부 특이사항)과 섹션 4(미편입 신규 레이더) 종목이 서로 중복되지 않도록 역할을 엄격히 분리하라.
+4. 모든 신규 레이더 종목(한국 DART 및 미국 SEC EDGAR)은 반드시 **도출 근거(rationale)**와 **공시 레퍼런스(`doc_id`, 접수/제출일자, 공시명/서식명)**를 빠짐없이 명시하라.
 
-    bench_list = payload.get("section3_global_benchmarks_30_individual", [])
-    bench_ok = sum(1 for b in bench_list if (b.get("metrics") or {}).get("price") is not None)
-    abnormal_dy = [
-        f"{b['name']}({(b.get('metrics') or {}).get('div_yield_pct')}%)"
-        for b in bench_list
-        if ((b.get("metrics") or {}).get("div_yield_pct") or 0) > 25.0
-    ]
-    if abnormal_dy:
-        warnings.append(f"배당률이상치({','.join(abnormal_dy)})")
+[기준 시각 및 회차]: {NOW_KST} ({RUN_SESSION_LABEL})
+[실시간 정제 원장]:
+{json.dumps(payload, ensure_ascii=False, indent=2)}
 
-    kr_cnt = (payload.get("section4_new_radar_kr") or {}).get("total_events", 0)
-    us_cnt = (payload.get("section4_new_radar_us") or {}).get("total_events", 0)
-    asia = payload.get("section4_new_radar_asia3") or {}
-    jp_cnt = len(asia.get("JP") or [])
-    tw_cnt = len(asia.get("TW") or [])
-    hk_cnt = len(asia.get("HK") or [])
+아래 4개 섹션 구조로 군더더기 없이 정밀하고 체계적인 감사 브리핑을 작성하라:
 
-    if us_cnt == 0:
-        warnings.append("미국SEC레이더0건")
+1. **[🚨 오늘의 핵심 공시 & Red Flag 긴급 점검]**
+  - 코어 4종목·지정 관찰 4종목·배당성장 유니버스 내부에서 발생한 금일(`{TODAY_STR}`) 공시 및 `RedFlag`만 간결히 요약. (없으면 "기존 유니버스 내 금일 신규 공시 및 악성 Red Flag 없음" 명시)
 
-    summary_tag = (
-        f"## 1.OK | ## 2.OK | ## 3.OK | ## 4.OK | "
-        f"글로벌30종목매칭({bench_ok}/30) | "
-        f"5개국레이더(KR:{kr_cnt}건/US:{us_cnt}건/JP:{jp_cnt}건/TW:{tw_cnt}건/HK:{hk_cnt}건) | "
-        f"Docs:{docs_status}"
-    )
-    if warnings:
-        return f"⚠️ **[자동 감사 검증 경고]** {' ; '.join(warnings)} || {summary_tag}"
-    return f"✔ **[자동 감사 검증 통과]** {summary_tag}"
+2. **[코어 4종목 & 지정 관찰 4종목 정밀 점검표]**
+  - 종목명(티커), 역할, 현재 비중(목표 밴드), 현재가·PER·PBR·배당률, 최신 공시(`doc_id` 및 일자), 실행 의견(유지/비중확대/관망)을 마크다운 표로 정리.
 
+3. **[글로벌 10개 권역 ETF & 8개국 30개 업종 시총 대표주 추세 분석]**
+  - **(3-1) 10개 권역 대표 ETF 매크로 비교표**: EWY, SPY, EWJ, MCHI, EWT, EWH, VNM, INDA, ILF, ASEA의 현재가·1D/1M/6M 수익률·PER·배당률 비교.
+  - **(3-2) 8개 핵심국(KR, US, CN, JP, TW, HK, VN, IN) 업종 추세 요약표**: 국가별 30개 업종 대표주 중 1M 상승 업종 수, 평균 1M/6M 수익률, 강세 Top 3 업종(종목·수익률) 및 약세 Bottom 3 업종 요약.
+  - **(3-3) 30개 글로벌 업종별 대표기업 매트릭스 (전체 30개 업종 누락 금지)**:
+     반도체부터 인프라·리츠까지 30개 업종 전체를 마크다운 표로 정리하라. 컬럼: `업종 | 글로벌 평균(1M/6M) | 최강세 국가·대표주 | 한국 대표주(1M) | 미국 대표주(1M) | 주요 아시아(중·일·대·홍·베·인) 대표주 동향` 및 한국 저PBR 가치주 대비 업종별 시사점 코멘트.
 
-# ==============================================================================
-# 8. Google Docs 동기화 및 네이버 메일 발송
-# ==============================================================================
-def update_google_doc(doc_id, text):
-    if not doc_id or "여기에_" in doc_id:
-        return "미설정"
+4. **[배당성장주 정예 Top 10 & 한·미 SEC EDGAR 공시 레이더 신규 종목발굴]**
+  - **(4-1) 배당성장주 통합 스코어 상위 10개 그룹 표**: 시장/프로파일, 보통주·우선주 배당률 및 스프레드, 가산점, 최종점수, 특이사항.
+  - **(4-2) 미편입 신규 레이더 (일간 · 주간 · 월간 단위 및 근거/레퍼런스 명시)**:
+    - **한국 DART 신규 레이더 — 일간(Daily) Top 5 / 주간(Weekly) Top 5 / 월간(Monthly) Top 5**를 각각 구분하여 제시하고, 각 종목마다 `현재가 / PER / PBR / 배당률`, **`[도출 근거]`(점수 산정 사유)**, **`[공시 레퍼런스]`(일자 · 공시명 · doc_id)**를 명확히 기록하라.
+    - **미국 SEC EDGAR 공시 레이더 신규 종목발굴 — 일간(48h) Top 5 / 주간(7일) Top 5 / 월간(30일) Top 5**를 구분하여 제시하라. 각 종목마다 `티커 · 기업명(섹터) · 현재가 / PER / PBR / ROE / 배당률`, **`[도출 근거]`(특수상황 서식 유형·가치보너스·종합점수)**, **`[공시 레퍼런스]`(제출일 · Form · doc_id)** 및 AI 버크셔 관점의 1줄 핵심 체크포인트를 명확히 기록하라.
+  - 마지막에 **[깐깐한 김이사 감사 총평]** 3문장 이내로 마무리.
+"""
+    last_err = None
+    tried = []
+
+    def _try_models(model_list):
+        nonlocal last_err
+        for m_name in model_list:
+            clean_name = m_name.replace("models/", "").strip()
+            if not clean_name or clean_name in tried:
+                continue
+            tried.append(clean_name)
+            try:
+                resp = client.models.generate_content(
+                    model=clean_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(temperature=0.1)
+                )
+                if resp and getattr(resp, "text", None):
+                    print(f"✅ AI 리포트 생성 완료 (사용 모델: {clean_name})")
+                    return resp.text
+            except Exception as e:
+                last_err = e
+                print(f"⚠️ 모델 {clean_name} 호출 재시도/폴백: {e}")
+                time.sleep(1.5)
+        return None
+
+    res_text = _try_models(candidate_models)
+    if res_text:
+        return res_text
+
     try:
-        if GCP_SA_JSON:
-            from google.oauth2 import service_account
-            creds = service_account.Credentials.from_service_account_info(
-                json.loads(GCP_SA_JSON), scopes=["https://www.googleapis.com/auth/documents"]
-            )
-            docs_service = build("docs", "v1", credentials=creds)
-        else:
-            from google.colab import auth
-            auth.authenticate_user()
-            docs_service = build("docs", "v1")
+        discovered = [
+            m.name for m in client.models.list()
+            if "gemini" in getattr(m, "name", "").lower()
+            and "generateContent" in (getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or [])
+        ]
+        res_text = _try_models(discovered[:5])
+        if res_text:
+            return res_text
+    except Exception as e:
+        last_err = e
 
+    raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
+
+def save_local_artifacts(report_text, payload):
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    ts = NOW_DT.strftime("%Y%m%d_%H%M")
+    md_path = os.path.join(REPORT_DIR, f"berkshire_audit_{ts}.md")
+    json_path = os.path.join(REPORT_DIR, f"berkshire_ledger_{ts}.json")
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write(report_text)
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    print(f"✅ [아티팩트 백업 저장 완료] {md_path}, {json_path}")
+
+def markdown_to_email_html(md_text):
+    lines = md_text.splitlines()
+    html_parts = [
+        '<html><body style="font-family: -apple-system, BlinkMacSystemFont, \'Malgun Gothic\', sans-serif; color: #1f2937; line-height: 1.6; max-width: 980px; margin: 0 auto; padding: 16px;">'
+    ]
+    in_table = False
+    table_rows = []
+
+    def _inline_fmt(s):
+        esc = html.escape(s)
+        esc = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", esc)
+        esc = re.sub(r"`(.+?)`", r'<code style="background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:12px;">\1</code>', esc)
+        return esc
+
+    def _flush_table():
+        nonlocal in_table, table_rows
+        if not table_rows:
+            in_table = False
+            return
+        html_parts.append('<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 12.5px;">')
+        for idx, row in enumerate(table_rows):
+            cells = [c.strip() for c in row.strip("|").split("|")]
+            if idx == 1 and all(re.match(r"^:?-{2,}:?$", c) for c in cells):
+                continue
+            tag = "th" if idx == 0 else "td"
+            bg = "#f1f5f9" if idx == 0 else ("#ffffff" if idx % 2 == 1 else "#f8fafc")
+            html_parts.append(f'<tr style="background:{bg};">')
+            for c in cells:
+                c_html = _inline_fmt(c).replace("&lt;br&gt;", "<br>")
+                html_parts.append(f'<{tag} style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left;">{c_html}</{tag}>')
+            html_parts.append("</tr>")
+        html_parts.append("</table>")
+        in_table = False
+        table_rows = []
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("|") and stripped.endswith("|"):
+            in_table = True
+            table_rows.append(stripped)
+            continue
+        if in_table:
+            _flush_table()
+
+        if stripped == "---":
+            html_parts.append('<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;">')
+        elif stripped.startswith("# "):
+            html_parts.append(f'<h2 style="color:#0f172a;border-bottom:2px solid #0f172a;padding-bottom:6px;margin-top:18px;">{_inline_fmt(stripped[2:])}</h2>')
+        elif stripped.startswith("## "):
+            html_parts.append(f'<h3 style="color:#1e3a8a;margin-top:20px;margin-bottom:8px;">{_inline_fmt(stripped[3:])}</h3>')
+        elif stripped.startswith("### "):
+            html_parts.append(f'<h3 style="color:#1e3a8a;margin-top:20px;margin-bottom:8px;">{_inline_fmt(stripped[4:])}</h3>')
+        elif stripped.startswith("#### "):
+            html_parts.append(f'<h4 style="color:#334155;margin-top:14px;margin-bottom:6px;">{_inline_fmt(stripped[5:])}</h4>')
+        elif stripped.startswith("- ") or stripped.startswith("* "):
+            html_parts.append(f'<div style="margin:4px 0 4px 12px;">• {_inline_fmt(stripped[2:])}</div>')
+        elif stripped == "":
+            html_parts.append('<div style="height:6px;"></div>')
+        else:
+            html_parts.append(f'<p style="margin:6px 0;">{_inline_fmt(stripped)}</p>')
+
+    if in_table:
+        _flush_table()
+    html_parts.append("</body></html>")
+    return "\n".join(html_parts)
+
+def update_google_doc(doc_id, text):
+    if not doc_id or not GCP_SA_JSON:
+        return
+    try:
+        from google.oauth2 import service_account
+        creds = service_account.Credentials.from_service_account_info(
+            json.loads(GCP_SA_JSON), scopes=["https://" + "www.googleapis.com/auth/documents"]
+        )
+        docs_service = build("docs", "v1", credentials=creds)
         doc = docs_service.documents().get(documentId=doc_id).execute()
         content_list = doc.get("body", {}).get("content") or []
         end_idx = content_list[-1].get("endIndex", 1) if content_list else 1
@@ -866,184 +1456,94 @@ def update_google_doc(doc_id, text):
         reqs.append({"insertText": {"location": {"index": 1}, "text": text}})
         docs_service.documents().batchUpdate(documentId=doc_id, body={"requests": reqs}).execute()
         print("✅ [Google Docs 동기화 완료]")
-        return "동기화완료"
     except Exception as e:
-        print(f"⚠️ [Google Docs 오류]: {e}")
-        return f"오류({type(e).__name__})"
-
+        print(f"⚠️ [Google Docs 동기화 건너뜀]: {e}")
 
 def send_naver_email(subject, body_text):
-    if not NAVER_APP_PASS or "여기에_" in NAVER_APP_PASS:
-        raise ValueError("NAVER_APP_PASS 환경변수가 설정되지 않아 메일을 발송할 수 없습니다.")
+    if not NAVER_APP_PASS:
+        raise ValueError("NAVER_APP_PASS 시크릿이 등록되지 않았습니다.")
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = NAVER_EMAIL
     msg["To"] = RECEIVER_EMAIL
     msg.attach(MIMEText(body_text, "plain", "utf-8"))
+    msg.attach(MIMEText(markdown_to_email_html(body_text), "html", "utf-8"))
     with smtplib.SMTP_SSL("smtp.naver.com", 465, timeout=20) as server:
         server.login(NAVER_EMAIL, NAVER_APP_PASS)
         server.sendmail(NAVER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-    print(f"✅ [네이버 메일 발송 완료] -> {RECEIVER_EMAIL}")
-
-
-def generate_ai_report(payload):
-    client = genai.Client(api_key=GEMINI_API_KEY)
-    prompt = f"""
-너는 가치투자 대가 4인(워렌 버핏, 찰리 멍거, 단융핑, 리루)의 'AI 버크셔' 위원회이자 증거기반 감사관('깐깐한 김이사')이다.
-
-[엄격한 작성 규율 — 위반 금지]:
-1. 절대 투자금액(원/달러 평가액·보유주수)은 일절 표기하지 말고, 상대 비중(%)·멀티플(PER/PBR)·배당률(%)·수익률(%)만 사용하라.
-2. 원장에 없는 수치는 절대 추정하거나 지어내지 말고 'N/A'로 표기하라.
-3. 특히 공시 날짜(`date`)와 접수번호(`doc_id`)는 반드시 아래 JSON 원장에 실제 존재하는 값만 그대로 인용하라. 원장에 없는 날짜(예: 과거 공시를 최근 날짜로 변조)를 절대 창작하지 마라.
-4. 배당성장주(`section2_dividend_top15_grouped`)의 우선주는 반드시 모회사 보통주 행에 통합하여 보통주 대비 할인율 및 초과 배당수익률 스프레드로 함께 표시하라.
-
-[기준 시각]: {NOW_KST}
-[통합 수집 원장]:
-{json.dumps(payload, ensure_ascii=False)}
-
-아래 4개 섹션을 정확히 `## 1.`, `## 2.`, `## 3.`, `## 4.` 헤더로 작성하라:
-
-## 1. [코어 보유 4종 & 지정 관찰 4종 일간·주간 정밀 브리핑]
-- 각 8종목(신대양제지, 남화산업, 동아지질, F&F홀딩스, 텔코웨어, KZ정밀, INVENI, SNT홀딩스)의 현재가, 일간 등락률, PER, PBR, 배당수익률, 목표가 괴리율, 최근 공시(원장 내 실제 `date` 및 `doc_id` 명시) 및 Red Flag 점검 결과를 마크다운 표와 핵심 코멘트로 제시하라.
-
-## 2. [배당성장주 유니버스 (보통주 기준 통합 분류 & 우선주 배당 우위 분석)]
-- 모회사 보통주 기준으로 통합된 상위 Top 12 그룹 표(종목명, 시장, 현재가, PER, PBR, ROE, 보통주 배당률, 우선주 할인율·초과 배당스프레드, 가산점, 최종점수)와 함께, 당일 급등락(±4% 이상)·금일 공시·Red Flag가 발생한 특이점(Unusual Alerts)을 전수 요약하라.
-
-## 3. [글로벌 6개국 주요 5선 — 개별 30종목 전수 투자 분석]
-- 한국(5)·미국(5)·일본(5)·중국(5)·대만(5)·홍콩(5) 총 30개 개별 종목 전수에 대해 현재가, 1D/1M/6M 수익률, PER, PBR, ROE, 배당수익률을 국가별 표로 제시하고, 30개 종목 각각의 핵심 밸류에이션·모멘텀 투자 코멘트(1~2줄)를 작성하라.
-
-## 4. [5개국(한·미·일·대만·홍콩) 미보유 신규 레이더 포착 브리핑]
-- 한국(`section4_new_radar_kr`) 및 미국(`section4_new_radar_us`)의 일간/주간/월간 순수 신규 포착 종목(공시 `doc_id`, 날짜, 밸류에이션 포함)과 일본·대만·홍콩(`section4_new_radar_asia3`) 주요 특이 종목을 정리하고, AI 버크셔의 매수 검토 의견으로 마무리하라.
-"""
-    last_err = None
-    for model_name in GEMINI_MODEL_CANDIDATES:
-        try:
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(temperature=0.1),
-            )
-            if resp and getattr(resp, "text", None) and resp.text.strip():
-                return model_name, resp.text.strip()
-        except Exception as e:
-            last_err = e
-            print(f"⚠️ 모델 {model_name} 호출 실패, 폴백 시도: {e}")
-            time.sleep(1.5)
-    raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
-
+    print(f"✅ [네이버 메일 발송 완료] 수신처: {RECEIVER_EMAIL}")
 
 # ==============================================================================
-# 9. 통합 무인 파이프라인 메인 실행부
+# 8. 메인 실행 파이프라인
 # ==============================================================================
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", default=os.environ.get("RUN_MODE", "daily"))
-    args, _ = parser.parse_known_args()
-    run_mode = args.mode if args.mode in ("daily", "weekly", "monthly") else "daily"
-
-    os.makedirs("cache", exist_ok=True)
-    os.makedirs("reports", exist_ok=True)
-
     if not DART_API_KEY or not GEMINI_API_KEY:
-        raise ValueError("DART_API_KEY 및 GEMINI_API_KEY 환경변수가 필요합니다.")
+        raise ValueError("GitHub Secrets에 DART_API_KEY와 GEMINI_API_KEY를 먼저 등록하세요.")
 
-    print(f"⚙️ 실행 모드 확정: {run_mode} ({NOW_KST})")
-    print("🚀 [1/5] OpenDART 기업코드 및 배당성장주 워치리스트(v2) 로드 중...")
-    code_to_corp, _, _ = get_corp_map()
-    watchlist = load_dividend_watchlist()
+    print(f"⏳ [1/5] 코어·관찰 8종목 및 10개 권역 대표 ETF 수집 중 ({NOW_KST} | {RUN_SESSION_LABEL})...")
+    code_to_corp = get_corp_map()
+    sec_cik_map = get_sec_cik_map()
+    core_watch = collect_core_and_watch(code_to_corp)
+    region_etfs = collect_region_etfs()
 
-    print("📊 [2/5] 코어·관찰 8종목 실시간 시세·공시·목표가 괴리율 점검 중...")
-    core_records = []
-    for code, meta in CORE_AND_WATCHLIST.items():
-        rt = fetch_kr_realtime(code)
-        disc = fetch_dart_disclosures(code_to_corp.get(code, ""), bgn_de=D90_STR, page_count=15)
-        tp = meta.get("target_price")
-        gap_pct = safe_round((tp / rt["price"] - 1) * 100, 1) if (tp and rt.get("price")) else None
-        core_records.append({
-            "ticker": code,
-            "name": meta["name"],
-            "role": meta["role"],
-            "track": meta["track"],
-            "metrics": rt,
-            "target_price": tp,
-            "upside_to_target_pct": gap_pct,
-            "today_disclosures": [d for d in disc if d["is_today"]],
-            "recent_disclosures": disc[:5],
-        })
+    print("⏳ [2/5] 8개 핵심국(KR·US·CN·JP·TW·HK·VN·IN) 30개 업종 시총 대표 240종목 추세 수집 중...")
+    sector_leaders = collect_country_sector_leaders()
 
-    print("🌍 [3/5] 글로벌 6개국 주요 5선(개별 30종목) 전수 데이터 수집 중...")
-    benchmarks_30 = collect_benchmarks_30(code_to_corp)
+    watchlist, schema_ver = load_dividend_watchlist()
+    print(f"⏳ [3/5] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...")
+    div_top10, total_tickers, total_groups = build_dividend_top10(watchlist, code_to_corp)
 
-    print("💰 [4/5] 배당성장주 통합 스코어링 & 5개국(KR·US·JP·TW·HK) 신규 레이더 스캔 중...")
-    div_groups = build_grouped_dividend_universe(watchlist, code_to_corp)
-    div_top15 = div_groups[:15]
-    div_unusual = [g for g in div_groups if g["unusual_flags"]][:20]
-
-    excluded_kr = set(CORE_AND_WATCHLIST.keys()) | {b["code"] for b in GLOBAL_BENCHMARKS_30 if b["country"] == "KR"}
-    for w in watchlist:
-        if w["market"] == "KR":
-            excluded_kr.add(w["ticker"])
-            excluded_kr.add(w.get("parent_ticker", w["ticker"]))
-
-    excluded_us = {b["ticker"].upper() for b in GLOBAL_BENCHMARKS_30 if b["country"] == "US"} | {
-        w["ticker"].upper() for w in watchlist if w["market"] == "US"
+    print("⏳ [4/5] 미편입 한·미 신규 특이공시 레이더(DART + SEC EDGAR 종목발굴 Top 5) 스캔 중...")
+    excluded_kr = set(CORE_WATCH_UNIVERSE.keys()) | {
+        it["ticker"] for it in watchlist if it["market"] == "KR"
+    } | {
+        it.get("parent_ticker", "") for it in watchlist if it["market"] == "KR"
     }
-    excluded_asia = {b["ticker"].upper() for b in GLOBAL_BENCHMARKS_30 if b["country"] in ("JP", "TW", "HK")} | {
-        w.get("yf_ticker", w["ticker"]).upper() for w in watchlist if w["market"] in ("CN", "HK", "JP", "TW")
-    }
-
+    excluded_us = (
+        {it["ticker"].upper() for it in watchlist if it["market"] != "KR"}
+        | {etf["ticker"].upper() for etf in REGION_ETFS}
+        | {tkr.upper() for _, tkr, _ in COUNTRY_SECTOR_LEADERS.get("US", [])}
+    )
     kr_radar = scan_kr_new_radar(excluded_kr)
-    us_radar = scan_us_new_radar(excluded_us)
-    asia3_radar = scan_asia_3_radar(excluded_asia)
+    us_radar = scan_us_new_radar(excluded_us, sec_cik_map)
 
-    payload = {
-        "run_mode": run_mode,
-        "timestamp_kst": NOW_KST,
-        "section1_core_and_watchlist_8": core_records,
-        "section2_dividend_top15_grouped": div_top15,
-        "section2_dividend_unusual_alerts": div_unusual,
-        "section3_global_benchmarks_30_individual": benchmarks_30,
-        "section4_new_radar_kr": kr_radar,
-        "section4_new_radar_us": us_radar,
-        "section4_new_radar_asia3": asia3_radar,
+    sector_leaders_for_ai = {
+        "meta": sector_leaders["meta"],
+        "country_summaries": sector_leaders["country_summaries"],
+        "sector_matrix_30": sector_leaders["sector_matrix_30"],
     }
 
-    ledger_path = f"reports/berkshire_ledger_{NOW_DT.strftime('%Y%m%d_%H%M')}.json"
-    with open(ledger_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
+    payload_for_ai = {
+        "run_session": RUN_SESSION_LABEL,
+        "core_and_watch_8": core_watch,
+        "region_etfs_10": region_etfs,
+        "country_sector_leaders_240": sector_leaders_for_ai,
+        "dividend_universe_meta": {
+            "schema_version": schema_ver,
+            "total_tickers": total_tickers,
+            "total_groups": total_groups,
+        },
+        "dividend_top10": div_top10,
+        "new_radar": {"kr": kr_radar, "us": us_radar},
+    }
 
-    print("🧠 [5/5] AI 버크셔 4인 거장 + 증거기반 감사관 통합 브리핑 생성 중...")
-    used_model, report_body = generate_ai_report(payload)
+    full_ledger_backup = dict(payload_for_ai)
+    full_ledger_backup["country_sector_leaders_240_full"] = sector_leaders["full_leaders_by_country"]
 
-    session_tag = (
-        "장전(08:30) 미장마감·국장개장전"
-        if NOW_DT.hour < 12
-        else ("장중(12:00) 아시아정오점검" if NOW_DT.hour < 15 else "장마감(16:00) 국장·아시아마감")
+    print("🧠 [5/5] AI 버크셔 & 깐깐한 김이사 정밀 감사 리포트 생성 및 발송...")
+    report_body = generate_ai_report(payload_for_ai)
+    final_report = (
+        f"# 📊 [AI 버크셔 정기 감사 브리핑] 코어·관찰 8종목 · 10개 권역 ETF · 8개국 30업종 대표주 · 배당성장 Top 10 · SEC 레이더\n"
+        f"- **갱신 시각:** {NOW_KST} (`{RUN_SESSION_LABEL}`)\n\n" + report_body
     )
 
-    prelim_report = (
-        f"# 📊 [AI 버크셔 12시간 통합 감사 리포트] {session_tag}\n"
-        f"- **발송 시각:** {NOW_KST}\n"
-        f"- **적용 모델:** {used_model} | **레이더:** KR·US·JP·TW·HK 5개국 가동\n\n"
-        f"{report_body}"
+    save_local_artifacts(final_report, full_ledger_backup)
+    update_google_doc(GOOGLE_DOC_ID, final_report)
+    send_naver_email(
+        f"[AI 버크셔 정밀감사] {NOW_DT.strftime('%m/%d %H:%M')} ({RUN_SESSION_LABEL}) 포트폴리오·30업종·SEC발굴",
+        final_report,
     )
-
-    docs_status = update_google_doc(GOOGLE_DOC_ID, prelim_report)
-    audit_footer = run_auto_audit(prelim_report, payload, docs_status)
-
-    full_report = (
-        f"{prelim_report}\n\n---\n"
-        f"수신처: {RECEIVER_EMAIL} · 모델: {used_model}\n"
-        f"{audit_footer}"
-    )
-
-    report_path = f"reports/berkshire_audit_{NOW_DT.strftime('%Y%m%d_%H%M')}.md"
-    with open(report_path, "w", encoding="utf-8") as f:
-        f.write(full_report)
-
-    send_naver_email(f"[AI 버크셔 통합브리핑] {NOW_DT.strftime('%m/%d %H:%M')} ({session_tag})", full_report)
-    print(f"✅ 전체 파이프라인 완료! ({audit_footer})")
-
+    print("\n" + "=" * 60 + "\n" + final_report)
 
 if __name__ == "__main__":
     main()
