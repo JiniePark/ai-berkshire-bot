@@ -32,7 +32,7 @@ RECEIVER_EMAIL = os.environ.get("RECEIVER_EMAIL", NAVER_EMAIL).strip()
 GCP_SA_JSON    = os.environ.get("GCP_SA_JSON", "").strip()
 
 SEC_HEADERS = {
-    "User-Agent": f"GlobalBerkshireResearch/4.6 ({NAVER_EMAIL or 'research@berkshire-audit.org'})",
+    "User-Agent": f"GlobalBerkshireResearch/5.0 ({NAVER_EMAIL or 'research@berkshire-audit.org'})",
     "Accept-Encoding": "gzip, deflate",
 }
 
@@ -41,14 +41,25 @@ DART_VIEW_BASE = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
 NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
 SEC_ARCH_BASE  = "https://" + "www.sec.gov/Archives/edgar"
 SEC_FILES_BASE = "https://" + "www.sec.gov/files"
+SEC_EFTS_URL   = "https://" + "efts.sec.gov/LATEST/search-index"
 
-KST        = timezone(timedelta(hours=9))
-NOW_DT     = datetime.now(KST)
-NOW_KST    = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
-TODAY_STR  = NOW_DT.strftime("%Y%m%d")
-D7_STR     = (NOW_DT - timedelta(days=7)).strftime("%Y%m%d")
-D30_STR    = (NOW_DT - timedelta(days=30)).strftime("%Y%m%d")
-D90_STR    = (NOW_DT - timedelta(days=90)).strftime("%Y%m%d")
+KST      = timezone(timedelta(hours=9))
+NOW_DT   = datetime.now(KST)
+NOW_KST  = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
+
+def get_prev_business_day(dt):
+    d = dt - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+
+# 오전 09:00 KST 이전(자정·장 시작 전 배치) 실행 시 직전 영업일을 일간(Daily) 기준일로 자동 보정
+EFFECTIVE_DAILY_DT = get_prev_business_day(NOW_DT) if NOW_DT.hour < 9 else NOW_DT
+TODAY_STR          = NOW_DT.strftime("%Y%m%d")
+DAILY_TARGET_STR   = EFFECTIVE_DAILY_DT.strftime("%Y%m%d")
+D7_STR             = (EFFECTIVE_DAILY_DT - timedelta(days=7)).strftime("%Y%m%d")
+D30_STR            = (EFFECTIVE_DAILY_DT - timedelta(days=30)).strftime("%Y%m%d")
+D90_STR            = (EFFECTIVE_DAILY_DT - timedelta(days=90)).strftime("%Y%m%d")
 
 REPORT_DIR = "reports"
 
@@ -56,13 +67,11 @@ REPORT_DIR = "reports"
 # 2. 마스터 유니버스 정의 (코어/관찰 8종목 + 10개 권역 ETF + 8개국 30업종 240종목)
 # ==============================================================================
 CORE_WATCH_UNIVERSE = {
-    # [코어 보유 4종목: 합계 100.0%]
     "016590": {"name": "신대양제지", "yf_ticker": "016590.KS", "group": "코어 보유",  "weight_band": "28.8% (목표 25~29%)", "track": "저PBR자산+소각잠재"},
     "111710": {"name": "남화산업",   "yf_ticker": "111710.KQ", "group": "코어 1순위", "weight_band": "29.7% (목표 24~30%)", "track": "고배당+무차입순현금"},
     "028100": {"name": "동아지질",   "yf_ticker": "028100.KS", "group": "코어 2순위", "weight_band": "23.7% (목표 21~24%)", "track": "PEF회수+자사주소각"},
     "007700": {"name": "F&F홀딩스",  "yf_ticker": "007700.KS", "group": "코어 3순위", "weight_band": "17.8% (목표 18~20%)", "track": "주주환원60%+저평가"},
 
-    # [지정 관찰 4종목: 목표 밴드 각 0~5%]
     "078000": {"name": "텔코웨어",   "yf_ticker": "078000.KS", "group": "지정 관찰",  "weight_band": "0.0% (목표 0~5%)",   "track": "배당성장+자사주상폐"},
     "036560": {"name": "KZ정밀",     "yf_ticker": "036560.KQ", "group": "지정 관찰",  "weight_band": "0.0% (목표 0~5%)",   "track": "고배당8%+배당성향40%"},
     "015360": {"name": "INVENI",     "yf_ticker": "015360.KS", "group": "지정 관찰",  "weight_band": "0.0% (목표 0~5%)",   "track": "고배당8%+지배구조개선"},
@@ -221,8 +230,8 @@ COUNTRY_SECTOR_LEADERS = {
     ],
 }
 
-POSITIVE_TRIGGERS = ("배당", "공개매수", "소각", "자기주식", "기업가치제고", "대량보유", "최대주주변경", "단일판매")
-RED_FLAG_WORDS    = ("유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자", "상장폐지", "관리종목", "회생", "파산", "처분결과")
+POSITIVE_TRIGGERS = ("배당", "공개매수", "소각", "자기주식취득", "기업가치제고", "대량보유", "최대주주변경", "단일판매")
+RED_FLAG_WORDS    = ("유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자", "상장폐지", "관리종목", "회생", "파산", "자기주식처분", "처분결과")
 TARGET_SEC_FORMS  = {
     "SC TO-T", "SC TO-T/A", "SC TO-I", "SC TO-I/A",
     "SC 13E-3", "SC 13E-3/A", "SC 13D", "SC 13D/A",
@@ -403,11 +412,11 @@ def fetch_dart_disclosures(corp_code, bgn_de=D90_STR, page_count=20):
                 rdt = (d.get("rcept_dt") or "").strip()
                 rnm = (d.get("report_nm") or "").strip()
                 rno = (d.get("rcept_no") or "").strip()
-                is_pos = any(w in rnm for w in POSITIVE_TRIGGERS)
-                is_red = any(w in rnm for w in RED_FLAG_WORDS) and ("자기주식처분" not in rnm or "교환사채" in rnm)
+                is_red = any(w in rnm for w in RED_FLAG_WORDS)
+                is_pos = (not is_red) and any(w in rnm for w in POSITIVE_TRIGGERS)
                 items.append({
                     "date": rdt, "title": rnm, "doc_id": rno,
-                    "is_today": (rdt == TODAY_STR), "is_7d": (rdt >= D7_STR),
+                    "is_today": (rdt >= DAILY_TARGET_STR), "is_7d": (rdt >= D7_STR),
                     "is_positive": is_pos, "is_red_flag": is_red,
                     "url": f"{DART_VIEW_BASE}{rno}"
                 })
@@ -439,7 +448,7 @@ def collect_core_and_watch(code_to_corp):
             "today_disclosures": [d for d in disc if d["is_today"]],
             "recent_triggers": [d for d in disc if d["is_positive"] or d["is_red_flag"]][:5],
         })
-        time.sleep(0.1)
+        time.sleep(0.08)
     return results
 
 # ==============================================================================
@@ -716,6 +725,8 @@ def build_dividend_top30_with_proof(watchlist, code_to_corp):
         cm = g["common_metrics"]
         pbr, per, dy, roe = cm.get("pbr"), cm.get("per"), cm.get("div_yield_pct"), cm.get("roe_pct")
 
+        # 자본잠식(PBR <= 0) 또는 일회성 극단치(ROE > 100%) 왜곡 방지
+        is_neg_equity = (pbr is not None and pbr <= 0)
         if pbr is not None and pbr > 0:
             s_pbr = 20.0 if pbr <= 0.35 else (17.0 if pbr <= 0.50 else (14.0 if pbr <= 0.80 else (10.0 if pbr <= 1.20 else 5.0)))
         else:
@@ -727,7 +738,10 @@ def build_dividend_top30_with_proof(watchlist, code_to_corp):
             s_per = 4.0
 
         s_div = min(40.0, round(dy * 4.2, 1)) if (dy and dy > 0) else 5.0
-        s_roe = min(25.0, round(roe * 1.2, 1)) if (roe and roe > 0) else 10.0
+        if is_neg_equity or (roe is not None and roe > 100.0):
+            s_roe = 10.0
+        else:
+            s_roe = min(25.0, round(roe * 1.2, 1)) if (roe and roe > 0) else 10.0
 
         base_score = round(s_pbr + s_per + s_div + s_roe, 1)
         pref_bonus = max([pv["bonus"] for pv in g["preferred_variants"]], default=0.0)
@@ -744,8 +758,9 @@ def build_dividend_top30_with_proof(watchlist, code_to_corp):
         if pref_bonus > 0:
             g["flags"].append(f"우선주우위(+{pref_bonus}점)")
 
+        roe_note = f"{roe}% (자본잠식·이상치 중립보정)" if (is_neg_equity or (roe is not None and roe > 100.0)) else f"{roe if roe is not None else 'N/A'}%"
         proof_parts = [
-            f"총점 {final_score}점 [배당 {s_div}/40({dy if dy is not None else 'N/A'}%), 자산안전마진 {s_pbr}/20(PBR {pbr if pbr is not None else 'N/A'}배), 이익수익률 {s_per}/15(PER {per if per is not None else 'N/A'}배), 자본효율 {s_roe}/25(ROE {roe if roe is not None else 'N/A'}%)]"
+            f"총점 {final_score}점 [배당 {s_div}/40({dy if dy is not None else 'N/A'}%), 자산안전마진 {s_pbr}/20(PBR {pbr if pbr is not None else 'N/A'}배), 이익수익률 {s_per}/15(PER {per if per is not None else 'N/A'}배), 자본효율 {s_roe}/25(ROE {roe_note})]"
         ]
         if pref_bonus > 0 and g["preferred_variants"]:
             top_pv = max(g["preferred_variants"], key=lambda x: x["bonus"])
@@ -773,11 +788,11 @@ def build_dividend_top30_with_proof(watchlist, code_to_corp):
     return top30, len(watchlist), len(grouped)
 
 # ==============================================================================
-# 6. 한·미 공시·특수상황 레이더 (일간 · 주간 · 월간 각 Top 5 우선순위 선별)
+# 6. 한·미 공시·특수상황 레이더 (일간 · 주간 · 월간 각 Top 5 비중복 우선순위 선별)
 # ==============================================================================
 def scan_kr_new_radar(excluded_codes):
     radar_map = {}
-    for page in range(1, 9):
+    for page in range(1, 12):
         try:
             res = session.get(f"{DART_API_BASE}/list.json", params={
                 "crtfc_key": DART_API_KEY, "bgn_de": D30_STR, "end_de": TODAY_STR,
@@ -801,8 +816,8 @@ def scan_kr_new_radar(excluded_codes):
                         "daily_cnt": 0, "weekly_cnt": 0, "monthly_cnt": 0,
                     })
                     w_pts = (
-                        5 if any(k in rnm for k in ("공개매수", "소각", "기업가치제고"))
-                        else (3 if ("대량보유" in rnm or "최대주주변경" in rnm) else 2)
+                        6 if any(k in rnm for k in ("공개매수", "소각", "기업가치제고"))
+                        else (4 if ("대량보유" in rnm or "최대주주변경" in rnm or "자기주식취득" in rnm) else 2)
                     )
                     entry["events"].append({
                         "date": rdt, "title": rnm, "doc_id": rno,
@@ -813,16 +828,27 @@ def scan_kr_new_radar(excluded_codes):
                     if rdt >= D7_STR:
                         entry["weekly_cnt"] += 1
                         entry["weekly_score"] += w_pts * 2
-                    if rdt == TODAY_STR:
+                    if rdt >= DAILY_TARGET_STR:
                         entry["daily_cnt"] += 1
                         entry["daily_score"] += w_pts * 3
         except Exception:
             break
 
     hits = list(radar_map.values())
+    # 일간 -> 주간(일간 제외) -> 월간(일간·주간 제외) 순으로 비중복 우선순위 선별하여 중복 제거
     daily_top   = sorted([x for x in hits if x["daily_cnt"] > 0], key=lambda x: (x["daily_score"], x["daily_cnt"]), reverse=True)[:5]
-    weekly_top  = sorted([x for x in hits if x["weekly_cnt"] > 0], key=lambda x: (x["weekly_score"], x["weekly_cnt"]), reverse=True)[:5]
-    monthly_top = sorted([x for x in hits if x["monthly_cnt"] > 0], key=lambda x: (x["monthly_score"], x["monthly_cnt"]), reverse=True)[:5]
+    daily_tkrs  = {x["ticker"] for x in daily_top}
+
+    weekly_pool = [x for x in hits if x["weekly_cnt"] > 0 and x["ticker"] not in daily_tkrs]
+    if len(weekly_pool) < 5:
+        weekly_pool = [x for x in hits if x["weekly_cnt"] > 0]
+    weekly_top  = sorted(weekly_pool, key=lambda x: (x["weekly_score"], x["weekly_cnt"]), reverse=True)[:5]
+    weekly_tkrs = daily_tkrs | {x["ticker"] for x in weekly_top}
+
+    monthly_pool = [x for x in hits if x["monthly_cnt"] > 0 and x["ticker"] not in weekly_tkrs]
+    if len(monthly_pool) < 5:
+        monthly_pool = [x for x in hits if x["monthly_cnt"] > 0]
+    monthly_top  = sorted(monthly_pool, key=lambda x: (x["monthly_score"], x["monthly_cnt"]), reverse=True)[:5]
 
     enriched = {}
     for horizon, grp, score_key in [("일간(Daily)", daily_top, "daily_score"), ("주간(Weekly)", weekly_top, "weekly_score"), ("월간(Monthly)", monthly_top, "monthly_score")]:
@@ -836,7 +862,7 @@ def scan_kr_new_radar(excluded_codes):
             it["events"] = it["events"][:4]
             top_ev = it["events"][0] if it["events"] else {}
             it["priority_reason"] = (
-                f"{horizon} {rank_idx}위 (우선순위 {it[score_key]}점) — "
+                f"{horizon} {rank_idx}위 (우선순위 {it[score_key]}점, 누적공시 {it['monthly_cnt']}건) — "
                 f"'{top_ev.get('title', '')}'({top_ev.get('date', '')}, doc_id:{top_ev.get('doc_id', '')})"
             )
 
@@ -875,75 +901,142 @@ def load_sec_cik_map():
 def scan_us_new_radar(excluded_tickers):
     cik_map = load_sec_cik_map()
     us_map = {}
+    start_dt_str = (EFFECTIVE_DAILY_DT - timedelta(days=30)).strftime("%Y-%m-%d")
+    end_dt_str   = NOW_DT.strftime("%Y-%m-%d")
+    daily_cut    = (EFFECTIVE_DAILY_DT - timedelta(days=1)).strftime("%Y-%m-%d")
+    weekly_cut   = (EFFECTIVE_DAILY_DT - timedelta(days=7)).strftime("%Y-%m-%d")
 
-    for d_offset in range(0, 31):
-        dt_obj = NOW_DT - timedelta(days=d_offset)
-        if dt_obj.weekday() >= 5:
-            continue
-        qtr = (dt_obj.month - 1) // 3 + 1
-        ymd = dt_obj.strftime("%Y%m%d")
-        f_dash = dt_obj.strftime("%Y-%m-%d")
-        idx_url = f"{SEC_ARCH_BASE}/daily-index/{dt_obj.year}/QTR{qtr}/master.{ymd}.idx"
-        try:
-            resp = session.get(idx_url, headers=SEC_HEADERS, timeout=10)
-            if resp.status_code != 200:
-                continue
-            in_data = False
-            for line in resp.text.splitlines():
-                if not in_data:
-                    if line.startswith("-----"):
-                        in_data = True
-                    continue
-                parts = line.split("|")
-                if len(parts) < 5:
-                    continue
-                cik_raw, cname, form_type, date_filed, fname = [p.strip() for p in parts[:5]]
-                ft_up = form_type.upper()
-                if ft_up not in TARGET_SEC_FORMS:
-                    continue
-                cik_10 = cik_raw.zfill(10)
-                mapped = cik_map.get(cik_10)
+    # 1차: SEC 공식 EFTS 전문검색 API로 최근 30일 SC 13D / SC TO / SC 13E-3 / DEFC14A 일괄 조회
+    try:
+        params = {
+            "forms": "SC 13D,SC TO-T,SC TO-I,SC 13E-3,DEFC14A,PREC14A",
+            "dateRange": "custom",
+            "startdt": start_dt_str,
+            "enddt": end_dt_str,
+        }
+        r = session.get(SEC_EFTS_URL, params=params, headers=SEC_HEADERS, timeout=15)
+        if r.status_code == 200:
+            hits_raw = (r.json().get("hits") or {}).get("hits") or []
+            for h in hits_raw:
+                src = h.get("_source") or {}
+                form_up = str(src.get("form") or src.get("root_form") or "").upper().strip()
+                f_date  = str(src.get("file_date") or "")[:10]
+                adsh    = str(src.get("adsh") or h.get("_id") or "").split(":")[0].strip()
+                ciks    = src.get("ciks") or []
+                names   = src.get("display_names") or []
+
+                mapped = None
+                cik_10 = ""
+                for c in ciks:
+                    c10 = str(c).zfill(10)
+                    if c10 in cik_map:
+                        mapped = cik_map[c10]
+                        cik_10 = c10
+                        break
                 if not mapped:
                     continue
                 tkr = mapped["ticker"]
-                if tkr in excluded_tickers or tkr.endswith("W") or tkr.endswith("U"):
+                if tkr in excluded_tickers or tkr.endswith("W") or tkr.endswith("U") or len(tkr) > 5:
                     continue
 
-                adsh = fname.rsplit("/", 1)[-1].replace(".txt", "")
                 cik_num = str(int(cik_10))
-                doc_url = f"{SEC_ARCH_BASE}/data/{cik_num}/{adsh.replace('-', '')}/{adsh}-index.htm"
-
+                doc_url = f"{SEC_ARCH_BASE}/data/{cik_num}/{adsh.replace('-', '')}/{adsh}-index.htm" if adsh else ""
                 w_pts = (
-                    5 if any(k in ft_up for k in ("SC TO-T", "SC 13E-3"))
-                    else (4 if "SC TO-I" in ft_up else (3 if "SC 13D" in ft_up else 2))
+                    6 if any(k in form_up for k in ("SC TO-T", "SC 13E-3"))
+                    else (5 if "SC TO-I" in form_up else (4 if "SC 13D" in form_up else 3))
                 )
                 entry = us_map.setdefault(tkr, {
                     "ticker": tkr,
-                    "name": mapped["name"] or cname,
+                    "name": mapped["name"] or (names[0] if names else tkr),
                     "market": "US",
                     "events": [],
                     "daily_score": 0, "weekly_score": 0, "monthly_score": 0,
                     "daily_cnt": 0, "weekly_cnt": 0, "monthly_cnt": 0,
                 })
                 entry["events"].append({
-                    "date": date_filed or f_dash, "form": ft_up, "doc_id": adsh,
+                    "date": f_date, "form": form_up, "doc_id": adsh,
                     "weight": w_pts, "url": doc_url
                 })
                 entry["monthly_cnt"] += 1
                 entry["monthly_score"] += w_pts
-                if d_offset <= 7:
+                if f_date >= weekly_cut:
                     entry["weekly_cnt"] += 1
                     entry["weekly_score"] += w_pts * 2
-                if d_offset <= 1:
+                if f_date >= daily_cut:
                     entry["daily_cnt"] += 1
                     entry["daily_score"] += w_pts * 3
-        except Exception:
-            continue
+    except Exception:
+        pass
+
+    # 2차 폴백: EFTS 응답이 비어있을 경우 최근 10거래일 master.idx 직접 스캔
+    if not us_map:
+        for d_offset in range(0, 12):
+            dt_obj = NOW_DT - timedelta(days=d_offset)
+            if dt_obj.weekday() >= 5:
+                continue
+            qtr = (dt_obj.month - 1) // 3 + 1
+            ymd = dt_obj.strftime("%Y%m%d")
+            f_dash = dt_obj.strftime("%Y-%m-%d")
+            idx_url = f"{SEC_ARCH_BASE}/daily-index/{dt_obj.year}/QTR{qtr}/master.{ymd}.idx"
+            try:
+                resp = session.get(idx_url, headers=SEC_HEADERS, timeout=8)
+                if resp.status_code != 200:
+                    continue
+                in_data = False
+                for line in resp.text.splitlines():
+                    if not in_data:
+                        if line.startswith("-----"):
+                            in_data = True
+                        continue
+                    parts = line.split("|")
+                    if len(parts) < 5:
+                        continue
+                    cik_raw, cname, form_type, date_filed, fname = [p.strip() for p in parts[:5]]
+                    ft_up = form_type.upper()
+                    if ft_up not in TARGET_SEC_FORMS:
+                        continue
+                    cik_10 = cik_raw.zfill(10)
+                    mapped = cik_map.get(cik_10)
+                    if not mapped:
+                        continue
+                    tkr = mapped["ticker"]
+                    if tkr in excluded_tickers or tkr.endswith("W") or tkr.endswith("U"):
+                        continue
+                    adsh = fname.rsplit("/", 1)[-1].replace(".txt", "")
+                    cik_num = str(int(cik_10))
+                    doc_url = f"{SEC_ARCH_BASE}/data/{cik_num}/{adsh.replace('-', '')}/{adsh}-index.htm"
+                    w_pts = 5 if "SC TO" in ft_up or "13E-3" in ft_up else 3
+                    entry = us_map.setdefault(tkr, {
+                        "ticker": tkr, "name": mapped["name"] or cname, "market": "US",
+                        "events": [], "daily_score": 0, "weekly_score": 0, "monthly_score": 0,
+                        "daily_cnt": 0, "weekly_cnt": 0, "monthly_cnt": 0,
+                    })
+                    entry["events"].append({"date": date_filed or f_dash, "form": ft_up, "doc_id": adsh, "weight": w_pts, "url": doc_url})
+                    entry["monthly_cnt"] += 1
+                    entry["monthly_score"] += w_pts
+                    if d_offset <= 7:
+                        entry["weekly_cnt"] += 1
+                        entry["weekly_score"] += w_pts * 2
+                    if d_offset <= 2:
+                        entry["daily_cnt"] += 1
+                        entry["daily_score"] += w_pts * 3
+            except Exception:
+                continue
 
     hits = list(us_map.values())
     daily_top   = sorted([x for x in hits if x["daily_cnt"] > 0], key=lambda x: (x["daily_score"], x["daily_cnt"]), reverse=True)[:5]
-    weekly_top  = sorted([x for x in hits if x["weekly_cnt"] > 0], key=lambda x: (x["weekly_score"], x["weekly_cnt"]), reverse=True)[:5]
-    monthly_top = sorted([x for x in hits if x["monthly_cnt"] > 0], key=lambda x: (x["monthly_score"], x["monthly_cnt"]), reverse=True)[:5]
+    daily_tkrs  = {x["ticker"] for x in daily_top}
+
+    weekly_pool = [x for x in hits if x["weekly_cnt"] > 0 and x["ticker"] not in daily_tkrs]
+    if len(weekly_pool) < 5:
+        weekly_pool = [x for x in hits if x["weekly_cnt"] > 0]
+    weekly_top  = sorted(weekly_pool, key=lambda x: (x["weekly_score"], x["weekly_cnt"]), reverse=True)[:5]
+    weekly_tkrs = daily_tkrs | {x["ticker"] for x in weekly_top}
+
+    monthly_pool = [x for x in hits if x["monthly_cnt"] > 0 and x["ticker"] not in weekly_tkrs]
+    if len(monthly_pool) < 5:
+        monthly_pool = [x for x in hits if x["monthly_cnt"] > 0]
+    monthly_top  = sorted(monthly_pool, key=lambda x: (x["monthly_score"], x["monthly_cnt"]), reverse=True)[:5]
 
     enriched = {}
     for horizon, grp, score_key in [("일간(Daily)", daily_top, "daily_score"), ("주간(Weekly)", weekly_top, "weekly_score"), ("월간(Monthly)", monthly_top, "monthly_score")]:
@@ -957,19 +1050,19 @@ def scan_us_new_radar(excluded_tickers):
             it["events"] = it["events"][:4]
             top_ev = it["events"][0] if it["events"] else {}
             it["priority_reason"] = (
-                f"{horizon} {rank_idx}위 (우선순위 {it[score_key]}점) — "
+                f"{horizon} {rank_idx}위 (우선순위 {it[score_key]}점, 누적공시 {it['monthly_cnt']}건) — "
                 f"SEC {top_ev.get('form', '')}({top_ev.get('date', '')}, doc_id:{top_ev.get('doc_id', '')})"
             )
 
     return {"daily_top5": daily_top, "weekly_top5": weekly_top, "monthly_top5": monthly_top}
 
 # ==============================================================================
-# 7. 무중단 정량 폴백 리포트 생성기 (Gemini 서버 일시 과부하 시 100% 완결 보장)
+# 7. 무중단 정량 폴백 리포트 생성기
 # ==============================================================================
 def build_deterministic_fallback_report(payload, err_reason=""):
     lines = []
     if err_reason:
-        lines.append(f"> **[시스템 안내]** Gemini LLM 서버 일시 과부하({err_reason})로 인해 수집된 실시간 원장 데이터를 기반으로 **정량 무중단 엔진이 전체 리포트를 완결 생성**했습니다.\n")
+        lines.append(f"> **[시스템 안내]** Gemini LLM 일시 응답 지연({err_reason})으로 인해 수집된 실시간 원장 데이터를 기반으로 **정량 무중단 엔진이 전체 리포트를 완결 생성**했습니다.\n")
 
     lines.append("### 1. [코어 보유 4종목 & 지정 관찰 4종목 실시간 점검표]")
     lines.append("| 구분 | 종목명 (티커) | 목표 비중 밴드 | 현재가 | PER / PBR | 배당률 | 최신 공시(doc_id) | 전략 트랙 |")
@@ -1056,15 +1149,31 @@ def build_deterministic_fallback_report(payload, err_reason=""):
 # ==============================================================================
 # 8. AI 버크셔 4인 구루 + 깐깐한 김이사 통합 감사 리포트 생성기
 # ==============================================================================
+def discover_active_gemini_models(client):
+    bad_tokens = (
+        "image", "tts", "audio", "embedding", "aqa", "vision",
+        "2.0", "2.5", "1.5", "1.0", "argon", "carbon", "hydrogen", "neon", "nano"
+    )
+    discovered = []
+    try:
+        for m in client.models.list():
+            m_name = getattr(m, "name", "")
+            methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            if "gemini" in m_name.lower() and (not methods or "generateContent" in methods):
+                clean = m_name.replace("models/", "").strip()
+                if not any(b in clean.lower() for b in bad_tokens):
+                    discovered.append(clean)
+    except Exception:
+        pass
+
+    # API 키에서 실제 조회된 최신 모델을 최우선 배치하고 검증된 현역 3.x 모델을 후순위로 보강
+    fallback_3x = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.8-pro", "gemini-3.1-flash-lite"]
+    merged = sorted(list(dict.fromkeys(discovered)), reverse=True) + fallback_3x
+    return list(dict.fromkeys(merged))
+
 def generate_ai_report(payload):
     client = genai.Client(api_key=GEMINI_API_KEY)
-    candidate_models = [
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-3.8-pro",
-        "gemini-3.7-flash",
-        "gemini-3.6-flash",
-    ]
+    candidate_models = discover_active_gemini_models(client)
 
     prompt = f"""
 너는 가치투자 대가 4인(**워렌 버핏 · 찰리 멍거 · 단융핑 · 리루**)으로 구성된 'AI 버크셔 투자감사위원회'이자,
@@ -1075,7 +1184,7 @@ def generate_ai_report(payload):
 2. 아래 JSON 원장에 없는 수치는 절대 추정하거나 지어내지 말고 반드시 `'N/A'`로 표기하라.
 3. 공시 이벤트를 인용할 때는 반드시 원장의 접수일자 및 `doc_id`를 병기하라.
 
-[기준 시각]: {NOW_KST}
+[기준 시각]: {NOW_KST} (일간 레이더 기준 영업일: {DAILY_TARGET_STR})
 [실시간 통합 원장 데이터]:
 {json.dumps(payload, ensure_ascii=False, indent=2)}
 
@@ -1099,7 +1208,7 @@ def generate_ai_report(payload):
 - **(4-3) 30개 글로벌 업종별 시총 대표주 보유 의사결정 매트릭스**: 30개 업종 전체에 대해 주요국 대표주의 추세 지표와 **`적극보유` / `보유유지` / `비중축소·관망` / `매도·제외` 의사결정 및 정량 근거**를 체계적으로 정리하라.
 
 ### 5. [AI 버크셔 4인 구루(워렌 버핏 · 찰리 멍거 · 단융핑 · 리루) 종합 투자 의견]
-- 본 리포트 전반(코어·관찰주, 배당성장주 Top 30, 한·미 레이더 Top 5, 8개국 업종 대표주)에서 언급된 핵심 종목들을 종합하여 **4인 거장 각각의 고유 투자 철학 기준 심층 의견**으로 마무리하라:
+- 본 리포트 전반(코어·관찰주, 배당성장주 Top 30, 한·미 레이더 Top 5, 8개국 업종 대표주)에서 언급된 **구체적 종목명과 수치를 직접 인용**하여 4인 거장 각각의 고유 투자 철학 기준 심층 의견으로 마무리하라:
   1. **워렌 버핏 (Warren Buffett — 경제적 해자·자본배치·FCF):** 언급된 핵심 종목 중 영구적 경쟁우위와 주주환원 자본배치가 입증된 최선호 종목과 경계 종목 평론.
   2. **찰리 멍거 (Charlie Munger — 역발상·인센티브·회피 원칙):** 대주주·경영진의 인센티브 정렬도, 밸류에이션 안전마진, 그리고 반드시 피해야 할 가치함정(Value Trap) 종목 지적.
   3. **단융핑 (Duan Yongping — 사업 본질·스톱 두잉·주주 대우):** 소액주주를 동업자로 대우하는 기업 vs 지배구조 디스카운트가 고착된 기업 구분 및 장기 보유 관점.
@@ -1108,57 +1217,27 @@ def generate_ai_report(payload):
 """
 
     last_err = None
-    tried = []
-
-    def _try_models(model_list, max_retries_on_503=2):
-        nonlocal last_err
-        for m_name in model_list:
-            clean_name = m_name.replace("models/", "").strip()
-            if not clean_name or clean_name in tried:
-                continue
-            tried.append(clean_name)
-            for attempt in range(1, max_retries_on_503 + 1):
-                try:
-                    resp = client.models.generate_content(
-                        model=clean_name,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(temperature=0.15)
-                    )
-                    if resp and getattr(resp, "text", None):
-                        print(f"✅ AI 리포트 생성 완료 (사용 모델: {clean_name})")
-                        return resp.text.strip()
-                except Exception as e:
-                    last_err = e
-                    err_s = str(e)
-                    print(f"⚠️ 모델 {clean_name} 호출 (시도 {attempt}/{max_retries_on_503}): {err_s[:160]}")
-                    if "404" in err_s or "NOT_FOUND" in err_s:
-                        break
-                    if any(k in err_s for k in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")) and attempt < max_retries_on_503:
-                        time.sleep(4.0 * attempt)
-                        continue
+    for m_name in candidate_models[:8]:
+        for attempt in range(1, 3):
+            try:
+                resp = client.models.generate_content(
+                    model=m_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(temperature=0.15)
+                )
+                if resp and getattr(resp, "text", None):
+                    print(f"✅ AI 리포트 생성 완료 (사용 모델: {m_name})")
+                    return resp.text.strip()
+            except Exception as e:
+                last_err = e
+                err_s = str(e)
+                print(f"⚠️ 모델 {m_name} 호출 (시도 {attempt}/2): {err_s[:150]}")
+                if "404" in err_s or "NOT_FOUND" in err_s:
                     break
-        return None
-
-    res_text = _try_models(candidate_models, max_retries_on_503=2)
-    if res_text:
-        return res_text
-
-    try:
-        bad_tokens = ("image", "tts", "audio", "embedding", "aqa", "vision", "2.0", "2.5", "1.5", "1.0")
-        raw_discovered = []
-        for m in client.models.list():
-            m_name = getattr(m, "name", "")
-            methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
-            if "gemini" in m_name.lower() and "generateContent" in methods:
-                clean = m_name.replace("models/", "").strip()
-                if not any(b in clean.lower() for b in bad_tokens):
-                    raw_discovered.append(clean)
-        discovered_sorted = sorted(list(dict.fromkeys(raw_discovered)), reverse=True)
-        res_text = _try_models(discovered_sorted[:8], max_retries_on_503=2)
-        if res_text:
-            return res_text
-    except Exception as e:
-        last_err = e
+                if any(k in err_s for k in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")) and attempt < 2:
+                    time.sleep(5.0 * attempt)
+                    continue
+                break
 
     print(f"⚠️ 모든 Gemini API 일시 지연으로 정량 무중단 엔진 리포트로 전환합니다: {last_err}")
     return build_deterministic_fallback_report(payload, err_reason=str(last_err)[:120])
@@ -1209,27 +1288,33 @@ def markdown_to_email_html(md_text):
     lines = md_text.splitlines()
     html_parts = [
         '<html><body style="font-family: -apple-system, BlinkMacSystemFont, \'Malgun Gothic\', sans-serif; '
-        'color: #1f2937; line-height: 1.6; max-width: 1080px; margin: 0 auto; padding: 16px;">'
+        'color: #1f2937; line-height: 1.55; max-width: 1160px; margin: 0 auto; padding: 16px;">'
     ]
     in_table = False
     table_rows = []
+
+    def _format_inline(txt):
+        return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", txt)
 
     def _flush_table():
         nonlocal in_table, table_rows
         if not table_rows:
             return
-        html_parts.append('<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px;">')
+        html_parts.append('<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 12.5px; table-layout: auto;">')
         for idx, r in enumerate(table_rows):
             cells = [c.strip() for c in r.strip("|").split("|")]
             if idx == 1 and all(set(c) <= {"-", ":"} for c in cells if c):
                 continue
             tag = "th" if idx == 0 else "td"
             bg = "#f3f4f6" if idx == 0 else ("#ffffff" if idx % 2 == 1 else "#f9fafb")
-            row_html = "".join(
-                f'<{tag} style="border: 1px solid #d1d5db; padding: 6px 8px; background: {bg}; text-align: left;">{c}</{tag}>'
-                for c in cells
-            )
-            html_parts.append(f"<tr>{row_html}</tr>")
+            row_cells = []
+            for c_idx, c in enumerate(cells):
+                # 좁은 수치/순위 컬럼은 한 글자씩 세로 줄바꿈되지 않도록 nowrap 적용
+                nowrap = "white-space: nowrap;" if (idx == 0 or c_idx < len(cells) - 1) else "min-width: 240px;"
+                row_cells.append(
+                    f'<{tag} style="border: 1px solid #d1d5db; padding: 6px 8px; background: {bg}; text-align: left; {nowrap}">{_format_inline(c)}</{tag}>'
+                )
+            html_parts.append(f"<tr>{''.join(row_cells)}</tr>")
         html_parts.append("</table>")
         in_table = False
         table_rows = []
@@ -1243,17 +1328,17 @@ def markdown_to_email_html(md_text):
         if in_table:
             _flush_table()
         if s.startswith("#### "):
-            html_parts.append(f'<h4 style="color: #1f2937; margin-top: 16px;">{s[5:]}</h4>')
+            html_parts.append(f'<h4 style="color: #1f2937; margin-top: 16px;">{_format_inline(s[5:])}</h4>')
         elif s.startswith("### "):
-            html_parts.append(f'<h3 style="color: #111827; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; margin-top: 22px;">{s[4:]}</h3>')
+            html_parts.append(f'<h3 style="color: #111827; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; margin-top: 22px;">{_format_inline(s[4:])}</h3>')
         elif s.startswith("## "):
-            html_parts.append(f'<h2 style="color: #1e3a8a; margin-top: 26px;">{s[3:]}</h2>')
+            html_parts.append(f'<h2 style="color: #1e3a8a; margin-top: 26px;">{_format_inline(s[3:])}</h2>')
         elif s.startswith("# "):
-            html_parts.append(f'<h1 style="color: #1e3a8a;">{s[2:]}</h1>')
+            html_parts.append(f'<h1 style="color: #1e3a8a;">{_format_inline(s[2:])}</h1>')
         elif s.startswith("- ") or s.startswith("* "):
-            html_parts.append(f'<div style="margin-left: 12px;">• {s[2:]}</div>')
+            html_parts.append(f'<div style="margin-left: 12px; margin-bottom: 4px;">• {_format_inline(s[2:])}</div>')
         elif s:
-            html_parts.append(f"<p style='margin: 6px 0;'>{s}</p>")
+            html_parts.append(f"<p style='margin: 6px 0;'>{_format_inline(s)}</p>")
 
     if in_table:
         _flush_table()
@@ -1282,7 +1367,7 @@ def main():
     if not DART_API_KEY or not GEMINI_API_KEY:
         raise ValueError("DART_API_KEY와 GEMINI_API_KEY 환경변수(또는 상단 설정값)를 먼저 입력하세요.")
 
-    print(f"⏳ [1/5] 코어·관찰 8종목 및 글로벌 10개 권역 ETF 추세 수집 중 ({NOW_KST})...")
+    print(f"⏳ [1/5] 코어·관찰 8종목 및 글로벌 10개 권역 ETF 추세 수집 중 ({NOW_KST}, 일간기준:{DAILY_TARGET_STR})...")
     code_to_corp = get_corp_map()
     core_watch = collect_core_and_watch(code_to_corp)
     region_etfs = collect_region_etfs()
@@ -1294,7 +1379,7 @@ def main():
     watchlist = load_dividend_watchlist()
     div_top30, total_tickers, total_groups = build_dividend_top30_with_proof(watchlist, code_to_corp)
 
-    print("⏳ [4/5] 한·미 공시·특수상황 레이더(일간·주간·월간 각 Top 5 우선순위 선별) 스캔 중...")
+    print("⏳ [4/5] 한·미 공시·특수상황 레이더(일간·주간·월간 각 Top 5 비중복 우선순위 선별) 스캔 중...")
     excluded_kr = (
         set(CORE_WATCH_UNIVERSE.keys())
         | {it["ticker"] for it in watchlist if it["market"] == "KR"}
@@ -1320,21 +1405,20 @@ def main():
     }
     full_ledger_payload = dict(ai_payload, all_240_country_sector_leaders=leaders_data["all_240_leaders"])
 
-    # 데이터 수집 직후 원장 JSON 선행 저장 (어떠한 경우에도 아티팩트 유실 방지)
     save_ledger_json(full_ledger_payload)
 
     print("🧠 [5/5] AI 버크셔 4인 구루 종합 감사 리포트 생성 및 배포 중...")
     report_body = generate_ai_report(ai_payload)
     final_report = (
-        f"# 📊 [AI 버크셔 종합 투자 감사 리포트 v4.6]\n"
-        f"- **갱신 시각:** {NOW_KST}\n"
+        f"# 📊 [AI 버크셔 종합 투자 감사 리포트 v5.0]\n"
+        f"- **갱신 시각:** {NOW_KST} (일간 레이더 기준 영업일: {DAILY_TARGET_STR})\n"
         f"- **구성 범위:** 코어·관찰 8종 | 배당성장 Top 30 & 선정 증명 | 한·미 공시 레이더(일·주·월 각 Top 5) | 글로벌 10 ETF & 8개국 30업종 대표주 보유 의사결정 | 4인 구루 총평\n\n"
         + report_body
     )
 
     save_report_md(final_report)
     update_google_doc(GOOGLE_DOC_ID, final_report)
-    send_naver_email(f"[AI 버크셔 종합감사] {NOW_DT.strftime('%m/%d %H:%M')} 배당Top30·한미레이더·글로벌30업종·4인구루 총평", final_report)
+    send_naver_email(f"[AI 버크셔 종합감사 v5.0] {NOW_DT.strftime('%m/%d %H:%M')} 배당Top30·한미레이더·글로벌30업종·4인구루 총평", final_report)
     print("\n" + "=" * 72 + "\n" + final_report)
 
 if __name__ == "__main__":
