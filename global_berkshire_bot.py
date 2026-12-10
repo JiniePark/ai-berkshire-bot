@@ -23,6 +23,9 @@ NAVER_APP_PASS = os.environ.get("NAVER_APP_PASS", "").strip()
 RECEIVER_EMAIL = "pakjuny@naver.com"
 GCP_SA_JSON    = os.environ.get("GCP_SA_JSON", "").strip()
 
+CACHE_DIR  = "cache"
+REPORT_DIR = "reports"
+
 # ==============================================================================
 # 2. API 엔드포인트 및 시간 설정 (복사·붙여넣기 줄바꿈 방지 분리 표기)
 # ==============================================================================
@@ -31,7 +34,7 @@ DART_VIEW_BASE = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
 NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
 SEC_SEARCH_URL = "https://" + "efts.sec.gov/LATEST/search-index"
 
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/3.2 (pakjuny@naver.com)"}
+SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/3.3 (pakjuny@naver.com)"}
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -47,16 +50,16 @@ D7_DASH = (NOW_DT - timedelta(days=7)).strftime("%Y-%m-%d")
 # ==============================================================================
 CORE_WATCH_UNIVERSE = {
     # [코어 보유 4종목: 합계 100.0%]
-    "016590": {"name": "신대양제지", "group": "코어 보유",   "weight_band": "28.8% (목표 25~29%)", "track": "저PBR자산+소각잠재"},
-    "111710": {"name": "남화산업",   "group": "코어 1순위",  "weight_band": "29.7% (목표 24~30%)", "track": "고배당+무차입순현금"},
-    "028100": {"name": "동아지질",   "group": "코어 2순위",  "weight_band": "23.7% (목표 21~24%)", "track": "PEF회수+자사주소각"},
-    "007700": {"name": "F&F홀딩스",  "group": "코어 3순위",  "weight_band": "17.8% (목표 18~20%)", "track": "주주환원60%+저평가"},
+    "016590": {"name": "신대양제지", "yf_ticker": "016590.KS", "group": "코어 보유",   "weight_band": "28.8% (목표 25~29%)", "track": "저PBR자산+소각잠재"},
+    "111710": {"name": "남화산업",   "yf_ticker": "111710.KQ", "group": "코어 1순위",  "weight_band": "29.7% (목표 24~30%)", "track": "고배당+무차입순현금"},
+    "028100": {"name": "동아지질",   "yf_ticker": "028100.KS", "group": "코어 2순위",  "weight_band": "23.7% (목표 21~24%)", "track": "PEF회수+자사주소각"},
+    "007700": {"name": "F&F홀딩스",  "yf_ticker": "007700.KS", "group": "코어 3순위",  "weight_band": "17.8% (목표 18~20%)", "track": "주주환원60%+저평가"},
 
     # [지정 관찰 4종목: 목표 밴드 각 0~5%]
-    "078000": {"name": "텔코웨어",   "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "배당성장+자사주상폐"},
-    "036560": {"name": "KZ정밀",     "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "고배당8%+배당성향40%"},
-    "015360": {"name": "INVENI",     "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "고배당8%+지배구조개선"},
-    "036530": {"name": "SNT홀딩스",  "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "배당성장+자사주신탁"},
+    "078000": {"name": "텔코웨어",   "yf_ticker": "078000.KS", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "배당성장+자사주상폐"},
+    "036560": {"name": "KZ정밀",     "yf_ticker": "036560.KQ", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "고배당8%+배당성향40%"},
+    "015360": {"name": "INVENI",     "yf_ticker": "015360.KS", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "고배당8%+지배구조개선"},
+    "036530": {"name": "SNT홀딩스",  "yf_ticker": "036530.KS", "group": "지정 관찰",   "weight_band": "0.0% (목표 0~5%)",   "track": "배당성장+자사주신탁"},
 }
 
 # 각 나라 대표종목 5선(50종목) 제외 -> 10개 권역 대표 ETF 벤치마크만 정밀 추적
@@ -116,23 +119,30 @@ def load_dividend_watchlist(filepath="dividend_growth_watchlist.json"):
     if os.path.exists(filepath):
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict) and "watchlist" in data:
-            return data["watchlist"]
-        if isinstance(data, list):
-            return data
-    return [
-        {"ticker": "005380", "name": "현대차", "market": "KR", "sector": "자동차", "parent_ticker": "005380", "parent_name": "현대차", "is_preferred": False},
-        {"ticker": "005385", "name": "현대차우", "market": "KR", "sector": "자동차", "parent_ticker": "005380", "parent_name": "현대차", "is_preferred": True},
-        {"ticker": "120110", "name": "코오롱인더", "market": "KR", "sector": "화학", "parent_ticker": "120110", "parent_name": "코오롱인더", "is_preferred": False},
-        {"ticker": "120115", "name": "코오롱인더우", "market": "KR", "sector": "화학", "parent_ticker": "120110", "parent_name": "코오롱인더", "is_preferred": True},
-        {"ticker": "CLX", "name": "Clorox", "market": "US", "sector": "필수소비", "parent_ticker": "CLX", "parent_name": "Clorox", "is_preferred": False},
-        {"ticker": "MO", "name": "Altria", "market": "US", "sector": "필수소비", "parent_ticker": "MO", "parent_name": "Altria", "is_preferred": False},
-    ]
+        if isinstance(data, dict):
+            # 스키마 v2.0 ("stocks") 및 구버전 ("watchlist") 모두 호환 지원
+            items = data.get("stocks") or data.get("watchlist") or []
+            if items:
+                return items, data.get("schema_version", "2.0")
+        if isinstance(data, list) and data:
+            return data, "list"
+    raise FileNotFoundError(f"워치리스트 파일을 찾을 수 없거나 비어 있습니다: {filepath}")
 
 # ==============================================================================
-# 5. 실시간 데이터 수집 모듈 (한국 네이버/DART + 글로벌 yfinance)
+# 5. 실시간 데이터 수집 모듈 (한국 네이버/DART + 글로벌 yfinance + 일일 캐시)
 # ==============================================================================
 def get_corp_map():
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    cache_path = os.path.join(CACHE_DIR, f"corp_code_{TODAY_STR}.json")
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and len(cached) > 1000:
+                return cached
+        except Exception:
+            pass
+
     sess = get_session()
     for _ in range(2):
         res = sess.get(f"{DART_API_BASE}/corpCode.xml", params={"crtfc_key": DART_API_KEY}, timeout=25)
@@ -140,10 +150,19 @@ def get_corp_map():
         if res.content[:2] == b"PK":
             with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
                 root = ET.fromstring(zf.read("CORPCODE.xml"))
-            return {
+            mapping = {
                 (x.findtext("stock_code") or "").strip(): (x.findtext("corp_code") or "").strip()
                 for x in root.findall("list") if len((x.findtext("stock_code") or "").strip()) == 6
             }
+            try:
+                for fn in os.listdir(CACHE_DIR):
+                    if fn.startswith("corp_code_") and fn != os.path.basename(cache_path):
+                        os.remove(os.path.join(CACHE_DIR, fn))
+                with open(cache_path, "w", encoding="utf-8") as f:
+                    json.dump(mapping, f, ensure_ascii=False)
+            except Exception:
+                pass
+            return mapping
         time.sleep(1.5)
     raise RuntimeError(f"OpenDART corpCode.xml ZIP 수신 실패: {res.text[:200]}")
 
@@ -181,11 +200,11 @@ def fetch_kr_realtime(code):
             out["div_yield"] = calc_dy
     return out
 
-def fetch_yf_metrics(ticker, is_etf=False):
+def fetch_yf_metrics(yf_ticker, is_etf=False):
     out = {"price": None, "chg_1d_pct": None, "ret_1m_pct": None, "ret_6m_pct": None,
            "per": None, "pbr": None, "roe_pct": None, "div_yield_pct": None}
     try:
-        tk = yf.Ticker(ticker)
+        tk = yf.Ticker(yf_ticker)
         hist = tk.history(period="7mo", auto_adjust=True)
         if hist is not None and not hist.empty and "Close" in hist:
             closes = hist["Close"].dropna()
@@ -230,7 +249,6 @@ def fetch_yf_metrics(ticker, is_etf=False):
             f_tdy = float(t_dy)
             cand_dy = safe_round(f_tdy * 100, 2) if f_tdy <= 0.25 else safe_round(f_tdy, 2)
         elif raw_dy is not None:
-            # 최신 yfinance에서 dividendYield는 이미 %(백분율) 단위로 반환됨
             f_rdy = float(raw_dy)
             cand_dy = safe_round(f_rdy, 2)
 
@@ -274,7 +292,7 @@ def collect_core_and_watch(code_to_corp):
     def _fetch_core_watch(item):
         sc, meta = item
         rt = fetch_kr_realtime(sc)
-        yf_m = fetch_yf_metrics(f"{sc}.KS")
+        yf_m = fetch_yf_metrics(meta.get("yf_ticker") or f"{sc}.KS")
         if yf_m["price"] is None:
             yf_m = fetch_yf_metrics(f"{sc}.KQ")
         disc = fetch_dart_disclosures(code_to_corp.get(sc, ""), bgn_de=D90_STR, page_count=15)
@@ -318,26 +336,32 @@ def collect_region_etfs():
         return list(ex.map(_fetch_region_etf, REGION_ETFS))
 
 def build_dividend_top10(watchlist, code_to_corp):
-    parent_kr_codes = {it.get("parent_ticker", it["ticker"]) for it in watchlist if it["market"] == "KR"}
-    all_kr_codes = {it["ticker"] for it in watchlist if it["market"] == "KR"} | parent_kr_codes
+    kr_yf_map = {}
+    for it in watchlist:
+        if it["market"] == "KR":
+            kr_yf_map[it["ticker"]] = it.get("yf_ticker") or f"{it['ticker']}.KS"
+            p_tkr = it.get("parent_ticker", it["ticker"])
+            if p_tkr not in kr_yf_map:
+                kr_yf_map[p_tkr] = f"{p_tkr}.KS"
 
     kr_cache = {}
     def _fetch_kr_div(sc):
         rt = fetch_kr_realtime(sc)
-        yf_m = fetch_yf_metrics(f"{sc}.KS")
+        yf_m = fetch_yf_metrics(kr_yf_map.get(sc, f"{sc}.KS"))
         if yf_m["price"] is None:
-            yf_m = fetch_yf_metrics(f"{sc}.KQ")
+            alt = f"{sc}.KQ" if kr_yf_map.get(sc, "").endswith(".KS") else f"{sc}.KS"
+            yf_m = fetch_yf_metrics(alt)
         disc = fetch_dart_disclosures(code_to_corp.get(sc, ""), bgn_de=D30_STR, page_count=8)
         return sc, rt, yf_m, disc
 
     with ThreadPoolExecutor(max_workers=8) as ex:
-        for sc, rt, yf_m, disc in ex.map(_fetch_kr_div, all_kr_codes):
+        for sc, rt, yf_m, disc in ex.map(_fetch_kr_div, kr_yf_map.keys()):
             kr_cache[sc] = {"rt": rt, "yf": yf_m, "disc": disc}
 
     non_kr = [it for it in watchlist if it["market"] != "KR"]
     global_cache = {}
     with ThreadPoolExecutor(max_workers=8) as ex:
-        futs = {ex.submit(fetch_yf_metrics, it["ticker"]): it["ticker"] for it in non_kr}
+        futs = {ex.submit(fetch_yf_metrics, it.get("yf_ticker") or it["ticker"]): it["ticker"] for it in non_kr}
         for fut in as_completed(futs):
             global_cache[futs[fut]] = fut.result()
 
@@ -347,13 +371,29 @@ def build_dividend_top10(watchlist, code_to_corp):
         tkr = it["ticker"]
         p_tkr = it.get("parent_ticker", tkr)
         p_name = it.get("parent_name", it["name"])
-        is_pref = it.get("is_preferred", False)
+        is_pref = bool(it.get("is_preferred", False)) or it.get("track") == "PREF_SPREAD"
 
         grp = grouped.setdefault(p_tkr, {
-            "parent_ticker": p_tkr, "parent_name": p_name, "market": mkt,
-            "sector": it.get("sector", ""), "common_metrics": {},
-            "preferred_variants": [], "disclosures_30d": [], "flags": []
+            "parent_ticker": p_tkr,
+            "parent_name": p_name,
+            "market": mkt,
+            "exchange": it.get("exchange", ""),
+            "sector": it.get("sector", ""),
+            "eval_profile": it.get("eval_profile", "") if not is_pref else "KR_OPERATING",
+            "layer": it.get("layer", "L3"),
+            "is_held": bool(it.get("is_held", False)),
+            "common_metrics": {},
+            "preferred_variants": [],
+            "disclosures_30d": [],
+            "flags": []
         })
+
+        if it.get("layer") == "L2+L3":
+            grp["layer"] = "L2+L3"
+        if it.get("is_held"):
+            grp["is_held"] = True
+        if not is_pref and it.get("eval_profile"):
+            grp["eval_profile"] = it["eval_profile"]
 
         if mkt == "KR":
             if not grp["common_metrics"]:
@@ -395,12 +435,24 @@ def build_dividend_top10(watchlist, code_to_corp):
     for p_tkr, g in grouped.items():
         cm = g["common_metrics"]
         pbr, per, dy, roe = cm.get("pbr"), cm.get("per"), cm.get("div_yield_pct"), cm.get("roe_pct")
+        prof = g.get("eval_profile", "")
 
-        # 동점 병목 해소를 위한 세분화 연속 채점식 (기본 100점 + 우선주 가산 10점 - RedFlag 감점)
-        s_pbr = 20.0 if (pbr and pbr <= 0.35) else (17.0 if (pbr and pbr <= 0.50) else (14.0 if (pbr and pbr <= 0.80) else (10.0 if (pbr and pbr <= 1.20) else 5.0)))
-        s_per = 15.0 if (per and per <= 6.0) else (12.0 if (per and per <= 10.0) else (9.0 if (per and per <= 15.0) else (6.0 if (per and per <= 22.0) else 3.0)))
-        s_div = min(40.0, round(dy * 4.2, 1)) if (dy and dy > 0) else 5.0
-        s_roe = min(25.0, round(roe * 1.2, 1)) if (roe and roe > 0) else 12.5
+        # 프로파일별 정량 채점 (기본 100점 + 우선주 가산 10점 - RedFlag 감점)
+        if prof in ("FINANCIAL", "HOLDCO_ASSET"):
+            s_pbr = 22.0 if (pbr and pbr <= 0.35) else (19.0 if (pbr and pbr <= 0.50) else (15.0 if (pbr and pbr <= 0.75) else (10.0 if (pbr and pbr <= 1.00) else 5.0)))
+            s_per = 15.0 if (per and per <= 6.0) else (12.0 if (per and per <= 9.0) else (9.0 if (per and per <= 13.0) else (6.0 if (per and per <= 18.0) else 3.0)))
+            s_div = min(40.0, round(dy * 4.2, 1)) if (dy and dy > 0) else 5.0
+            s_roe = min(23.0, round(roe * 1.4, 1)) if (roe and roe > 0) else 12.0
+        elif prof == "US_DIV_GROWTH":
+            s_pbr = 15.0 if (pbr and pbr <= 1.50) else (12.0 if (pbr and pbr <= 3.00) else (9.0 if (pbr and pbr <= 6.00) else 6.0))
+            s_per = 18.0 if (per and per <= 12.0) else (15.0 if (per and per <= 16.0) else (11.0 if (per and per <= 22.0) else 6.0))
+            s_div = min(42.0, round(dy * 5.2, 1)) if (dy and dy > 0) else 5.0
+            s_roe = min(25.0, round(roe * 1.0, 1)) if (roe and roe > 0) else 12.5
+        else:
+            s_pbr = 20.0 if (pbr and pbr <= 0.35) else (17.0 if (pbr and pbr <= 0.50) else (14.0 if (pbr and pbr <= 0.80) else (10.0 if (pbr and pbr <= 1.20) else 5.0)))
+            s_per = 15.0 if (per and per <= 6.0) else (12.0 if (per and per <= 10.0) else (9.0 if (per and per <= 15.0) else (6.0 if (per and per <= 22.0) else 3.0)))
+            s_div = min(40.0, round(dy * 4.2, 1)) if (dy and dy > 0) else 5.0
+            s_roe = min(25.0, round(roe * 1.2, 1)) if (roe and roe > 0) else 12.5
 
         has_rf = False
         for d in g["disclosures_30d"]:
@@ -414,6 +466,8 @@ def build_dividend_top10(watchlist, code_to_corp):
         base_score = round(max(0.0, s_pbr + s_per + s_div + s_roe + rf_penalty), 1)
         pref_bonus = max([pv["bonus"] for pv in g["preferred_variants"]], default=0.0)
 
+        if g["is_held"]:
+            g["flags"].append("코어·관찰보유(L2+L3)")
         if pref_bonus > 0:
             g["flags"].append(f"우선주우위(+{pref_bonus}점)")
 
@@ -522,7 +576,7 @@ def scan_us_new_radar(excluded_tickers):
     return list(us_hits.values())
 
 # ==============================================================================
-# 7. Gemini 다중 모델 폴백 라우터 + Google Docs + 네이버 메일(HTML+Text) 발송
+# 7. Gemini 다중 모델 폴백 라우터 + Google Docs + 네이버 메일 + 리포트 백업
 # ==============================================================================
 def generate_ai_report(payload):
     client = genai.Client(api_key=GEMINI_API_KEY)
@@ -546,7 +600,7 @@ def generate_ai_report(payload):
 2. **[코어 4종목 & 지정 관찰 4종목 정밀 점검표]**: 종목명(티커), 역할, 현재 비중(목표 밴드), 현재가·PER·PBR·배당률, 최신 공시(`doc_id` 및 일자), 실행 의견(유지/비중확대/관망)을 마크다운 표로 정리.
 3. **[글로벌 10개 권역 대표 ETF 매크로 비교 & 자산배분 코멘트]**: 10개 권역 ETF(EWY, SPY, EWJ, MCHI, EWT, EWH, VNM, INDA, ILF, ASEA)의 현재가·1D/1M/6M 수익률·PER·배당률 비교표 및 한국 저PBR 가치주 대비 상대 매력도 핵심 요약.
 4. **[배당성장주 정예 Top 10 & 한·미 신규 레이더]**:
-   - 배당성장주 통합 스코어 상위 10개 그룹 표 (보통주·우선주 배당률 및 스프레드, 가산점, 최종점수, 특이사항)
+   - 배당성장주 통합 스코어 상위 10개 그룹 표 (시장/프로파일, 보통주·우선주 배당률 및 스프레드, 가산점, 최종점수, 특이사항)
    - 미편입 신규 레이더: 한국 일간(Daily) Top 5, 최근 7일(Weekly) Top 5 및 미국 SEC 신규 포착 요약 (공시 `doc_id`, 현재가, PER/PBR/배당률 포함)
    - 마지막에 **[깐깐한 김이사 감사 총평]** 3문장 이내로 마무리.
 """
@@ -566,6 +620,17 @@ def generate_ai_report(payload):
             print(f"⚠️ 모델 {m_name} 호출 재시도/폴백: {e}")
             time.sleep(1.5)
     raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
+
+def save_local_artifacts(report_text, payload):
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    ts = NOW_DT.strftime("%Y%m%d_%H%M")
+    md_path = os.path.join(REPORT_DIR, f"berkshire_audit_{ts}.md")
+    json_path = os.path.join(REPORT_DIR, f"berkshire_ledger_{ts}.json")
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write(report_text)
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    print(f"✅ [아티팩트 백업 저장 완료] {md_path}, {json_path}")
 
 def markdown_to_email_html(md_text):
     lines = md_text.splitlines()
@@ -678,8 +743,8 @@ def main():
     core_watch = collect_core_and_watch(code_to_corp)
     region_etfs = collect_region_etfs()
 
-    print("⏳ [2/4] 배당성장주 유니버스 스코어링 (Top 10 추출) 중...")
-    watchlist = load_dividend_watchlist()
+    watchlist, schema_ver = load_dividend_watchlist()
+    print(f"⏳ [2/4] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...")
     div_top10, total_tickers, total_groups = build_dividend_top10(watchlist, code_to_corp)
 
     print("⏳ [3/4] 미편입 한·미 신규 특이공시 레이더 스캔 중...")
@@ -697,18 +762,23 @@ def main():
     payload = {
         "core_and_watch_8": core_watch,
         "region_etfs_10": region_etfs,
-        "dividend_universe_meta": {"total_tickers": total_tickers, "total_groups": total_groups},
+        "dividend_universe_meta": {
+            "schema_version": schema_ver,
+            "total_tickers": total_tickers,
+            "total_groups": total_groups,
+        },
         "dividend_top10": div_top10,
         "new_radar": {"kr": kr_radar, "us": us_radar},
     }
 
-    print("🧠 [4/4] AI 버크셔 & 깐깐한 김이사 정밀 슬림 리포트 생성 및 메일 발송...")
+    print("🧠 [4/4] AI 버크셔 & 깐깐한 김이사 정밀 슬림 리포트 생성 및 발송...")
     report_body = generate_ai_report(payload)
     final_report = (
         f"# 📊 [AI 버크셔 정기 감사 브리핑] 코어·관찰 8종목 · 10개 권역 ETF · 배당성장 Top 10\n"
         f"- **갱신 시각:** {NOW_KST}\n\n" + report_body
     )
 
+    save_local_artifacts(final_report, payload)
     update_google_doc(GOOGLE_DOC_ID, final_report)
     send_naver_email(f"[AI 버크셔 정밀감사] {NOW_DT.strftime('%m/%d %H:%M')} 포트폴리오·ETF·공시 브리핑", final_report)
     print("\n" + "=" * 60 + "\n" + final_report)
