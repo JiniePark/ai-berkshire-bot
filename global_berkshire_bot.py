@@ -34,7 +34,7 @@ SEC_RSS_BASE = "https://www.sec.gov/cgi-bin/browse-edgar"
 TREASURY_CSV_BASE = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv"
 
 SEC_HEADERS = {
-    "User-Agent": "GlobalBerkshireAudit/6.2 (contact: pakjuny@naver.com)",
+    "User-Agent": "GlobalBerkshireAudit/6.3 (contact: pakjuny@naver.com)",
     "Accept-Encoding": "gzip, deflate",
     "Accept": "application/json, text/xml, application/atom+xml, */*",
 }
@@ -304,10 +304,10 @@ def score_30_equity(per=None, pbr=None, roe=None, div_y=None, ret_1m=None, ret_6
     pts += cat_pts
 
     final_score = round(min(30.0, pts), 1)
-    return final_score, " | ".join(reasons) if reasons else "기초 데이터 제한"
+    return final_score, " · ".join(reasons) if reasons else "기초 데이터 제한"
 
 # ==============================================================================
-# 4. [1/5] 7대 거시지표 수집 (FRED + 미 재무부 공식 CSV + YF 4중 통합, BAMLH0A0HYM2 보정)
+# 4. [1/5] 7대 거시지표 수집 (FRED + 미 재무부 공식 CSV + YF 4중 통합)
 # ==============================================================================
 def fetch_treasury_yields_series():
     rows = []
@@ -764,7 +764,7 @@ def collect_core_and_watch(code_to_corp):
             "per": per, "pbr": pbr, "roe_pct": roe, "div_yield_pct": div_y,
             "score_30": sc30, "score_proof": proof,
             "has_red_flag": len(red_flags) > 0,
-            "latest_disclosure": f"{latest_d['date']} | {latest_d['title']} (doc_id:{latest_d['doc_id']})" if latest_d else "N/A",
+            "latest_disclosure": f"{latest_d['date']} · {latest_d['title']} (doc_id:{latest_d['doc_id']})" if latest_d else "N/A",
         }
 
     with ThreadPoolExecutor(max_workers=8) as ex:
@@ -908,7 +908,6 @@ def scan_kr_new_radar(excluded_codes):
             break
 
     all_hits = list(radar_map.values())
-    # 핵심 수정: 일간·주간·월간 리스트가 동일 객체를 참조하지 않도록 독립 복사본 생성
     daily_top = [dict(x) for x in sorted([x for x in all_hits if x["daily_cnt"] > 0], key=lambda x: x["raw_pts"], reverse=True)[:5]]
     weekly_top = [dict(x) for x in sorted([x for x in all_hits if x["weekly_cnt"] > 0 or x["daily_cnt"] > 0], key=lambda x: x["raw_pts"], reverse=True)[:5]]
     monthly_top = [dict(x) for x in sorted(all_hits, key=lambda x: (x["monthly_cnt"], x["raw_pts"]), reverse=True)[:5]]
@@ -945,7 +944,7 @@ def scan_kr_new_radar(excluded_codes):
             it["div_yield_pct"] = m["div_yield_pct"]
             it["score_30"] = m["score_30"]
             it["score_proof"] = m["score_proof"]
-            it["top_event"] = f"{ev0['date']} | {ev0['title']} (doc_id:{ev0['doc_id']})"
+            it["top_event"] = f"{ev0['date']} · {ev0['title']} (doc_id:{ev0['doc_id']})"
             it.pop("events", None)
 
     return {"daily_top5": daily_top, "weekly_top5": weekly_top, "monthly_top5": monthly_top}
@@ -1021,11 +1020,10 @@ def scan_us_new_radar(excluded_tickers):
     return {"integrated_top5": scored_us[:5]}
 
 # ==============================================================================
-# 9. [5/5] AI 버크셔 4인 구루 & 깐깐한 김이사 종합 감사 리포트 생성 (출력 누락 원천 차단)
+# 9. [5/5] AI 버크셔 4인 구루 & 깐깐한 김이사 종합 감사 리포트 생성 (Gemini 3.x + 자동 이어쓰기)
 # ==============================================================================
 def generate_ai_report(payload):
     client = genai.Client(api_key=GEMINI_API_KEY)
-    # 표 깨짐 방지를 위해 JSON 직렬화 전 파이프(|)를 가운뎃점(·)으로 정제
     safe_json = json.dumps(payload, ensure_ascii=False).replace(" | ", " · ")
 
     prompt = f"""
@@ -1067,46 +1065,93 @@ def generate_ai_report(payload):
 {safe_json}
 """
     candidate_models = [
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-3.1-pro-preview",
     ]
+    tried = set()
     last_err = None
 
-    for m_name in candidate_models:
-        try:
-            cfg = types.GenerateContentConfig(
-                temperature=0.15,
-                max_output_tokens=65536,
-                thinking_config=types.ThinkingConfig(thinking_budget=1024),
-            )
-            resp = client.models.generate_content(model=m_name, contents=prompt, config=cfg)
-            full_text = getattr(resp, "text", "") or ""
-            if not full_text:
-                continue
-
-            # 혹시라도 MAX_TOKENS로 중간에 끊긴 경우 최대 2회 자동 이어쓰기
-            for _ in range(2):
-                cands = getattr(resp, "candidates", None) or []
-                f_reason = str(getattr(cands[0], "finish_reason", "")) if cands else ""
-                if "MAX_TOKENS" not in f_reason and "# 5." in full_text:
-                    break
-                print(f"⚠️ 출력 길이 보완을 위해 자동 이어쓰기 실행 중 ({m_name})...")
-                cont_prompt = (
-                    "앞선 리포트 출력이 토큰 한도로 중간에 끊겼다. "
-                    "직전 마지막 줄에 이어서 중복 없이 나머지 섹션(# 4 및 # 5 전체)을 끝까지 완성하라.\n\n"
-                    f"[직전 출력 끝부분]:\n{full_text[-2500:]}"
+    def _call_with_fallback_cfg(model_name, content_str):
+        use_thinking = ("lite" not in model_name.lower())
+        if use_thinking:
+            try:
+                cfg = types.GenerateContentConfig(
+                    temperature=0.15,
+                    max_output_tokens=65536,
+                    thinking_config=types.ThinkingConfig(thinking_budget=1024),
                 )
-                resp = client.models.generate_content(model=m_name, contents=cont_prompt, config=cfg)
-                more = getattr(resp, "text", "") or ""
-                if more:
-                    full_text += "\n" + more
+                return client.models.generate_content(model=model_name, contents=content_str, config=cfg)
+            except Exception as e_tk:
+                if "thinking" in str(e_tk).lower() or "400" in str(e_tk):
+                    pass
+                else:
+                    raise
+        cfg_plain = types.GenerateContentConfig(
+            temperature=0.15,
+            max_output_tokens=65536,
+        )
+        return client.models.generate_content(model=model_name, contents=content_str, config=cfg_plain)
 
-            print(f"✅ AI 리포트 생성 완료 (사용 모델: {m_name}, 총 {len(full_text)}자)")
-            return full_text
-        except Exception as e:
-            last_err = e
-            print(f"⚠️ 모델 {m_name} 호출 재시도/폴백: {e}")
-            time.sleep(1.5)
+    def _try_models(model_list):
+        nonlocal last_err
+        for m_name in model_list:
+            clean_name = m_name.replace("models/", "").strip()
+            if not clean_name or clean_name in tried:
+                continue
+            tried.add(clean_name)
+            try:
+                resp = _call_with_fallback_cfg(clean_name, prompt)
+                full_text = getattr(resp, "text", "") or ""
+                if not full_text:
+                    continue
+
+                # MAX_TOKENS로 중간에 끊긴 경우 최대 3회 자동 이어쓰기
+                for _ in range(3):
+                    cands = getattr(resp, "candidates", None) or []
+                    f_reason = str(getattr(cands[0], "finish_reason", "")) if cands else ""
+                    if "MAX_TOKENS" not in f_reason and "# 5." in full_text:
+                        break
+                    print(f"⚠️ 출력 길이 보완을 위해 자동 이어쓰기 실행 중 ({clean_name})...")
+                    cont_prompt = (
+                        "앞선 리포트 출력이 토큰 한도로 중간에 끊겼다. "
+                        "직전 마지막 줄에 이어서 중복 없이 나머지 섹션(# 4 및 # 5 전체)을 끝까지 완성하라.\n\n"
+                        f"[직전 출력 끝부분]:\n{full_text[-2500:]}"
+                    )
+                    resp = _call_with_fallback_cfg(clean_name, cont_prompt)
+                    more = getattr(resp, "text", "") or ""
+                    if more:
+                        full_text += "\n" + more
+
+                print(f"✅ AI 리포트 생성 완료 (사용 모델: {clean_name}, 총 {len(full_text)}자)")
+                return full_text
+            except Exception as e:
+                last_err = e
+                print(f"⚠️ 모델 {clean_name} 호출 재시도/폴백: {e}")
+                time.sleep(1.2)
+        return None
+
+    res_text = _try_models(candidate_models)
+    if res_text:
+        return res_text
+
+    # 1차 후보군 모두 실패 시 계정에서 활성화된 최신 Gemini 모델을 자동 탐색
+    try:
+        discovered = []
+        for m in client.models.list():
+            m_id = getattr(m, "name", "")
+            methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            if "gemini" in m_id.lower() and ("generateContent" in methods or not methods):
+                if not any(x in m_id.lower() for x in ("embedding", "imagen", "veo", "tts", "audio", "robotics", "2.0", "2.5")):
+                    discovered.append(m_id)
+        discovered.sort(reverse=True)
+        res_text = _try_models(discovered[:6])
+        if res_text:
+            return res_text
+    except Exception as e:
+        last_err = e
 
     raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
 
@@ -1220,7 +1265,7 @@ def append_to_google_doc(md_text):
         )
         docs_svc = build("docs", "v1", credentials=creds)
         clean_plain = re.sub(r"\[(BLUE|GREEN|RED|PURPLE):([^\]]+)\]", r"\2", md_text)
-        banner = f"\n\n{'='*72}\n[AI 버크셔 감사 리포트 v6.2 | {NOW_KST}]\n{'='*72}\n"
+        banner = f"\n\n{'='*72}\n[AI 버크셔 감사 리포트 v6.3 | {NOW_KST}]\n{'='*72}\n"
         docs_svc.documents().batchUpdate(
             documentId=GOOGLE_DOC_ID,
             body={"requests": [{"insertText": {"location": {"index": 1}, "text": banner + clean_plain[:45000]}}]}
@@ -1272,7 +1317,7 @@ def main():
 
     payload = {
         "meta": {
-            "version": "v6.2 (100점 최적화 완결판)",
+            "version": "v6.3 (Gemini 3.x & 65K 출력 완결판)",
             "generated_at_kst": NOW_KST,
             "base_date": TODAY_STR,
             "score_scale": "30.0점 만점 통일 기준",
@@ -1291,12 +1336,12 @@ def main():
     print("🧠 [5/5] AI 버크셔 4인 구루 & 깐깐한 김이사 종합 감사 리포트 생성 및 발송 중...")
     report_md = generate_ai_report(payload)
     save_local_artifacts(report_md, payload)
-    send_naver_email(f"[AI 버크셔 감사 리포트 v6.2] {NOW_KST} 종합 투자 브리핑", report_md)
+    send_naver_email(f"[AI 버크셔 감사 리포트 v6.3] {NOW_KST} 종합 투자 브리핑", report_md)
     append_to_google_doc(report_md)
 
     elapsed = round(time.time() - t0, 1)
     print(f"\n### ✅ 전체 파이프라인 완료! (총 {elapsed}초)")
-    print(f"### ■■ [AI 버크셔 종합 투자 감사 리포트 v6.2 — 100점 정량평가 완결판]")
+    print(f"### ■■ [AI 버크셔 종합 투자 감사 리포트 v6.3 — 100점 정량평가 완결판]")
     print(f"* **갱신 시각:** {NOW_KST} (기준 영업일: {TODAY_STR} | 총 소요시간: {elapsed}초)")
     print(f"* **구성 범위:** 7대 거시지표(TIPS·HY OAS 완비) | 코어·관찰 8종(30점) | 배당성장 Top 30(30점) | 한·미 공시·촉매 레이더(일·주·월 15종 + 미 5종) | 글로벌 10 ETF & 8개국 30업종(240종목) | 4인 구루 총평\n")
     print(report_md)
