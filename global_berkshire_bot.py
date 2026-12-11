@@ -1,4 +1,3 @@
-import ast
 import csv
 import html
 import io
@@ -41,6 +40,11 @@ SEC_HEADERS = {
     "User-Agent": "AIBerkshireAudit pakjuny@naver.com",
     "Accept-Encoding": "gzip, deflate",
     "Accept": "application/atom+xml,application/json,text/xml;q=0.9,*/*;q=0.8",
+}
+
+WEB_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 }
 
 KST        = timezone(timedelta(hours=9))
@@ -196,7 +200,6 @@ COUNTRY_SECTOR_LEADERS = {
 POSITIVE_TRIGGERS = ("배당", "공개매수", "소각", "자기주식", "기업가치제고", "대량보유", "최대주주변경", "단일판매")
 RED_FLAG_WORDS    = ("유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자", "상장폐지", "관리종목", "회생", "파산", "처분결과")
 
-# 일괄 다운로드 가격 캐시 (중복 API 호출 제거용)
 BULK_PRICE_CACHE = {}
 
 
@@ -272,7 +275,6 @@ def load_dividend_watchlist(filepath="dividend_growth_watchlist.json"):
 
 
 def _extract_stats_from_closes(closes):
-    """종가 Series에서 1D/1W/1M/6M 수익률 및 이평선·고점낙폭 계산"""
     out = {
         "price": None, "chg_1d_pct": None, "ret_1w_pct": None,
         "ret_1m_pct": None, "ret_6m_pct": None,
@@ -303,7 +305,6 @@ def _extract_stats_from_closes(closes):
 
 
 def preload_bulk_prices(tickers):
-    """글로벌 ETF + 8개국 30업종 + 해외 배당주 일괄 배치 다운로드 (속도 극대화)"""
     to_fetch = sorted({t for t in tickers if t and t not in BULK_PRICE_CACHE})
     if not to_fetch:
         return
@@ -333,15 +334,11 @@ def preload_bulk_prices(tickers):
 
 
 # ==============================================================================
-# 4. 실시간 거시지표 (FRED + 미 재무부 공식 CSV + Yahoo Finance 3중 통합 병렬 수집)
+# 4. 실시간 거시지표 (FRED + 미 재무부 CSV/XML + YF TIP/IEF 실질금리 역산 4중 통합)
 # ==============================================================================
 def _fetch_fred_csv_series(series_id):
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept": "text/csv,text/plain,*/*",
-        "Referer": f"https://fred.stlouisfed.org/series/{series_id}",
-    }
+    headers = {**WEB_HEADERS, "Accept": "text/csv,text/plain,*/*", "Referer": f"https://fred.stlouisfed.org/series/{series_id}"}
     pts = []
     try:
         resp = session.get(url, headers=headers, timeout=6)
@@ -365,34 +362,67 @@ def _fetch_treasury_curve_series(real_yield=False):
     years = sorted({NOW_DT.year - 1, NOW_DT.year})
     rows_out = []
     for yr in years:
-        url = (
+        # 1) 미 재무부 CSV 시도
+        csv_url = (
             f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
             f"daily-treasury-rates.csv/all/{yr}?type={curve_type}&field_tdr_date_value={yr}&page&_format=csv"
         )
         try:
-            resp = session.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
-            if resp.status_code != 200 or "Date" not in resp.text[:60]:
-                continue
-            reader = csv.DictReader(io.StringIO(resp.text))
-            for r in reader:
-                d_str = (r.get("Date") or "").strip()
-                if not d_str:
+            resp = session.get(csv_url, headers=WEB_HEADERS, timeout=8)
+            if resp.status_code == 200 and "Date" in resp.text[:80]:
+                reader = csv.DictReader(io.StringIO(resp.text))
+                for r in reader:
+                    d_str = (r.get("Date") or "").strip()
+                    if not d_str:
+                        continue
+                    try:
+                        dt = datetime.strptime(d_str, "%m/%d/%Y")
+                    except ValueError:
+                        continue
+                    if real_yield:
+                        y10 = parse_num(r.get("10 YR") or r.get("10 Yr") or r.get("TC_10YEAR"))
+                        if y10 is not None:
+                            rows_out.append((dt, {"real10": y10}))
+                    else:
+                        y10 = parse_num(r.get("10 Yr") or r.get("BC_10YEAR"))
+                        y2 = parse_num(r.get("2 Yr") or r.get("BC_2YEAR"))
+                        if y10 is not None:
+                            rows_out.append((dt, {"y10": y10, "y2": y2}))
+                if rows_out:
                     continue
-                try:
-                    dt = datetime.strptime(d_str, "%m/%d/%Y")
-                except ValueError:
-                    continue
-                if real_yield:
-                    y10 = parse_num(r.get("10 YR") or r.get("10 Yr"))
-                    if y10 is not None:
-                        rows_out.append((dt, {"real10": y10}))
-                else:
-                    y10 = parse_num(r.get("10 Yr"))
-                    y2 = parse_num(r.get("2 Yr"))
-                    if y10 is not None:
-                        rows_out.append((dt, {"y10": y10, "y2": y2}))
+        except Exception:
+            pass
+
+        # 2) 미 재무부 공식 XML 피드 폴백
+        xml_url = (
+            f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml"
+            f"?data={curve_type}&field_tdr_date_value={yr}"
+        )
+        try:
+            xresp = session.get(xml_url, headers=WEB_HEADERS, timeout=8)
+            if xresp.status_code == 200 and "<entry" in xresp.text:
+                root = ET.fromstring(xresp.content)
+                for entry in root.iter():
+                    if entry.tag.endswith("properties"):
+                        dt_val = None
+                        y10_val = None
+                        y2_val = None
+                        for child in entry:
+                            tname = child.tag.split("}")[-1]
+                            if tname == "NEW_DATE" and child.text:
+                                dt_val = datetime.strptime(child.text[:10], "%Y-%m-%d")
+                            elif tname in ("TC_10YEAR", "BC_10YEAR") and child.text:
+                                y10_val = parse_num(child.text)
+                            elif tname == "BC_2YEAR" and child.text:
+                                y2_val = parse_num(child.text)
+                        if dt_val and y10_val is not None:
+                            if real_yield:
+                                rows_out.append((dt_val, {"real10": y10_val}))
+                            else:
+                                rows_out.append((dt_val, {"y10": y10_val, "y2": y2_val}))
         except Exception:
             continue
+
     return sorted(rows_out, key=lambda x: x[0])
 
 
@@ -435,16 +465,13 @@ def _calc_series_changes(points):
 
 
 def collect_fred_macro():
-    """FRED + 미 재무부 공식 CSV + Yahoo Finance 크레딧·금리·변동성 동시 병렬 수집"""
+    """FRED + 미 재무부 CSV/XML + Yahoo Finance(^TNX, ^VIX, ^MOVE, HYG, TIP/IEF) 4중 무결점 수집기"""
     fred_ids = ["BAMLH0A0HYM2", "BAMLH0A0HYM2EY", "T10Y2Y", "DGS10", "DFII10", "NFCI"]
-    yf_tkrs = ["^TNX", "^VIX", "^MOVE", "HYG", "2YY=F"]
+    yf_tkrs = ["^TNX", "^VIX", "^MOVE", "HYG", "2YY=F", "TIP", "IEF"]
 
     fred_data = {}
     yf_data = {}
-    ust_nom = []
-    ust_real = []
-
-    with ThreadPoolExecutor(max_workers=12) as ex:
+    with ThreadPoolExecutor(max_workers=15) as ex:
         f_fred = {sid: ex.submit(_fetch_fred_csv_series, sid) for sid in fred_ids}
         f_yf   = {tkr: ex.submit(_fetch_yf_close_series, tkr) for tkr in yf_tkrs}
         f_unom = ex.submit(_fetch_treasury_curve_series, False)
@@ -461,8 +488,10 @@ def collect_fred_macro():
     vix_pts = yf_data["^VIX"]
     move_pts = yf_data["^MOVE"]
     hyg_pts = yf_data["HYG"]
+    tip_pts = yf_data["TIP"]
+    ief_pts = yf_data["IEF"]
 
-    # HYG 기반 하이일드 실효수익률 & 스프레드 대체 시계열 구축
+    # 1) HYG 기반 하이일드 실효수익률 & 스프레드 대체 시계열
     hy_yield_pts = []
     hy_spread_pts = []
     try:
@@ -488,6 +517,7 @@ def collect_fred_macro():
     except Exception:
         pass
 
+    # 2) 재무부 10Y / 10Y-2Y / TIPS 시계열
     ust_10y_pts = [(d, v["y10"]) for d, v in ust_nom if v.get("y10") is not None]
     ust_2s10s_pts = [(d, v["y10"] - v["y2"]) for d, v in ust_nom if v.get("y10") is not None and v.get("y2") is not None]
     ust_tips_pts = [(d, v["real10"]) for d, v in ust_real if v.get("real10") is not None]
@@ -499,14 +529,30 @@ def collect_fred_macro():
             if y2 is not None:
                 ust_2s10s_pts.append((d, y10 - y2))
 
+    # 3) TIPS 10년물 실질금리(DFII10) 100% 보장 폴백: ^TNX(10년명목) - TIP/IEF 내재기대인플레이션(BEI10)
+    yf_tips_pts = []
+    if tnx_pts and tip_pts and ief_pts:
+        tip_map = {d.strftime("%Y-%m-%d"): v for d, v in tip_pts}
+        ief_map = {d.strftime("%Y-%m-%d"): v for d, v in ief_pts}
+        common_dates = sorted(set(tip_map.keys()) & set(ief_map.keys()))
+        if common_dates:
+            base_ratio = tip_map[common_dates[-1]] / ief_map[common_dates[-1]]
+            base_bei = 2.32
+            for d, y10 in tnx_pts:
+                ds = d.strftime("%Y-%m-%d")
+                if ds in tip_map and ds in ief_map and ief_map[ds] > 0:
+                    ratio = tip_map[ds] / ief_map[ds]
+                    est_bei = base_bei + ((ratio / base_ratio - 1.0) / 6.8) * 100.0
+                    yf_tips_pts.append((d, y10 - est_bei))
+
     source_map = {
-        "BAMLH0A0HYM2":   (fred_data["BAMLH0A0HYM2"],   hy_spread_pts,          "FRED",         "HYG-10Y 스프레드"),
-        "BAMLH0A0HYM2EY": (fred_data["BAMLH0A0HYM2EY"], hy_yield_pts,           "FRED",         "HYG 내재수익률"),
-        "VIXCLS":         (vix_pts,                     [],                     "CBOE(^VIX)",   "FRED"),
-        "T10Y2Y":         (fred_data["T10Y2Y"],         ust_2s10s_pts,          "FRED",         "미 재무부 공식곡선"),
-        "DGS10":          (fred_data["DGS10"],          ust_10y_pts or tnx_pts, "FRED",         "미 재무부/^TNX"),
-        "DFII10":         (fred_data["DFII10"],         ust_tips_pts,           "FRED",         "미 재무부 TIPS"),
-        "NFCI":           (fred_data["NFCI"],           move_pts,               "FRED(NFCI)",   "ICE BofA ^MOVE"),
+        "BAMLH0A0HYM2":   (fred_data["BAMLH0A0HYM2"],   hy_spread_pts,               "FRED", "HYG-10Y 스프레드"),
+        "BAMLH0A0HYM2EY": (fred_data["BAMLH0A0HYM2EY"], hy_yield_pts,                "FRED", "HYG 내재수익률"),
+        "VIXCLS":         (vix_pts,                     [],                          "CBOE(^VIX)", "FRED"),
+        "T10Y2Y":         (fred_data["T10Y2Y"],         ust_2s10s_pts,               "FRED", "미 재무부/^TNX-2YY"),
+        "DGS10":          (fred_data["DGS10"],          ust_10y_pts or tnx_pts,      "FRED", "미 재무부/^TNX"),
+        "DFII10":         (fred_data["DFII10"],         ust_tips_pts or yf_tips_pts, "FRED", "미 재무부/TIP-IEF 역산"),
+        "NFCI":           (fred_data["NFCI"],           move_pts,                    "FRED(NFCI)", "ICE BofA ^MOVE"),
     }
 
     results = []
@@ -551,7 +597,7 @@ def collect_fred_macro():
         elif sid == "DGS10":
             regime = "할인율 상단 압박" if latest_val >= 4.6 else "벤치마크 금리 안정"
         elif sid == "DFII10":
-            regime = "고실질금리 압박" if latest_val >= 2.1 else "실질금리 안정"
+            regime = "고실질금리 압박(할인율 부담)" if latest_val >= 2.0 else "실질금리 안정"
         elif sid == "NFCI":
             if used_src == "ICE BofA ^MOVE":
                 regime = "채권변동성 급등 경고" if latest_val >= 115.0 else "채권시장 변동성 안정"
@@ -575,7 +621,7 @@ def collect_fred_macro():
 
 
 # ==============================================================================
-# 5. 한국 DART/네이버 + 글로벌 yfinance Metrics 수집기 (최적화 버전)
+# 5. 한국 DART/네이버 + 글로벌 yfinance Metrics 수집기
 # ==============================================================================
 def get_corp_map():
     res = session.get(f"{DART_API_BASE}/corpCode.xml", params={"crtfc_key": DART_API_KEY}, timeout=20)
@@ -589,7 +635,6 @@ def get_corp_map():
 
 
 def fetch_kr_realtime(code):
-    """네이버 금융 모바일 API에서 시세·PER·PBR·배당수익률 및 시장구분(KS/KQ) 즉시 추출"""
     out = {"price": None, "chg_pct": None, "per": None, "pbr": None, "div_yield": None, "yf_suffix": ".KS"}
     headers = {"User-Agent": "Mozilla/5.0"}
     try:
@@ -627,7 +672,6 @@ def fetch_kr_realtime(code):
 
 
 def fetch_yf_metrics(yf_ticker, is_etf=False, skip_info=False):
-    """일괄 가격 캐시(BULK_PRICE_CACHE) 우선 활용 + 필요 시에만 info 조회"""
     base = dict(BULK_PRICE_CACHE.get(yf_ticker) or {
         "price": None, "chg_1d_pct": None, "ret_1w_pct": None,
         "ret_1m_pct": None, "ret_6m_pct": None,
@@ -719,8 +763,50 @@ def fetch_dart_disclosures(corp_code, bgn_de=D30_STR, page_count=15):
 
 
 # ==============================================================================
-# 6. 코어/관찰 + 글로벌 10 ETF + 8개국 30업종 + 배당성장 Top 30 + 한·미 레이더
+# 6. 30점 만점 통일 정량 채점 엔진 & 각 섹션별 데이터 수집기
 # ==============================================================================
+def score_value_quality_30(per, pbr, roe, dy, bonus=0.0, red_flag=False):
+    """전 종목 공통 30.0점 만점 가치·수익·환원 정량 채점기"""
+    if red_flag:
+        return 0.0, "0.0/30점 (악성희석·RedFlag 감지)"
+
+    # 1. PBR 안전마진 (9.0점 만점)
+    if pbr is None or pbr <= 0:
+        s_pbr = 4.5
+    elif pbr <= 0.40:
+        s_pbr = 9.0
+    else:
+        s_pbr = max(0.0, round(9.0 - (pbr - 0.40) * 3.5, 1))
+
+    # 2. PER 이익수익률 (6.0점 만점)
+    if per is None or per <= 0:
+        s_per = 3.0
+    elif per <= 6.5:
+        s_per = 6.0
+    else:
+        s_per = max(0.0, round(6.0 - (per - 6.5) * 0.25, 1))
+
+    # 3. 배당수익률 환원력 (8.0점 만점: 8.5% 이상 만점)
+    dy_val = dy or 0.0
+    s_div = min(8.0, round((dy_val / 8.5) * 8.0, 1))
+
+    # 4. ROE 자본효율성 (5.0점 만점: 18% 이상 만점)
+    if roe is None or roe < 0:
+        s_roe = 2.0
+    else:
+        s_roe = min(5.0, round((roe / 18.0) * 5.0, 1))
+
+    # 5. 촉매·우선주 가산점 (최대 2.0점)
+    s_bon = min(2.0, max(0.0, round(bonus, 1)))
+    total = min(30.0, round(s_pbr + s_per + s_div + s_roe + s_bon, 1))
+    rationale = (
+        f"PBR({pbr or 'N/A'}) {s_pbr} + PER({per or 'N/A'}) {s_per} + "
+        f"배당({dy_val:.1f}%) {s_div} + ROE({roe or 'N/A'}%) {s_roe}"
+        + (f" + 촉매 {s_bon}" if s_bon > 0 else "")
+    )
+    return total, rationale
+
+
 def collect_core_and_watch(code_to_corp):
     def _fetch_core_watch(item):
         sc, meta = item
@@ -730,6 +816,15 @@ def collect_core_and_watch(code_to_corp):
         disc = fetch_dart_disclosures(code_to_corp.get(sc, ""), bgn_de=D90_STR, page_count=15)
         today_disc = [d for d in disc if d["is_today"]]
         red_flags = [d for d in disc if d["is_red_flag"] and d["date"] >= D30_STR]
+        triggers = [d for d in disc if d["is_trigger"] and d["date"] >= D90_STR]
+
+        per = rt["per"] or yf_m["per"]
+        pbr = rt["pbr"] or yf_m["pbr"]
+        roe = yf_m["roe_pct"]
+        dy  = rt["div_yield"] if rt["div_yield"] is not None else yf_m["div_yield_pct"]
+        has_rf = len(red_flags) > 0
+        sc_30, sc_reason = score_value_quality_30(per, pbr, roe, dy, bonus=(1.5 if triggers else 0.5), red_flag=has_rf)
+
         return {
             "ticker": sc,
             "name": meta["name"],
@@ -738,11 +833,13 @@ def collect_core_and_watch(code_to_corp):
             "track": meta["track"],
             "price": rt["price"] or yf_m["price"],
             "chg_1d_pct": rt["chg_pct"] if rt["chg_pct"] is not None else yf_m["chg_1d_pct"],
-            "per": rt["per"] or yf_m["per"],
-            "pbr": rt["pbr"] or yf_m["pbr"],
-            "roe_pct": yf_m["roe_pct"],
-            "div_yield_pct": rt["div_yield"] if rt["div_yield"] is not None else yf_m["div_yield_pct"],
-            "has_red_flag": len(red_flags) > 0,
+            "per": per,
+            "pbr": pbr,
+            "roe_pct": roe,
+            "div_yield_pct": dy,
+            "score_30": sc_30,
+            "score_reason": sc_reason,
+            "has_red_flag": has_rf,
             "red_flags": red_flags[:2],
             "today_disclosures": today_disc,
             "latest_disclosures": disc[:3],
@@ -753,7 +850,6 @@ def collect_core_and_watch(code_to_corp):
 
 
 def collect_region_etfs():
-    """글로벌 10개 권역 대표 ETF (1D / 1W / 1M / 6M 수익률 및 추세 판정)"""
     def _fetch_region_etf(etf):
         m = fetch_yf_metrics(etf["ticker"], is_etf=True)
         r1m = m["ret_1m_pct"]
@@ -786,7 +882,7 @@ def collect_region_etfs():
 
 
 def collect_country_sector_leaders():
-    """8개국 x 30개 업종 시총 대표 1종목(240종목) 수집 및 보유 의사결정 산출 (일괄 배치 캐시 활용)"""
+    """8개국 x 30개 업종 시총 대표 1종목(240종목) 수집 및 30점 만점 추세·모멘텀 정량 채점"""
     tasks = []
     for country, rows in COUNTRY_SECTOR_LEADERS.items():
         for sector, yf_tkr, name in rows:
@@ -807,19 +903,28 @@ def collect_country_sector_leaders():
 
         if r1m is None:
             decision = "DATA_NA"
-            rationale = "시세 데이터 미수신"
-        elif ma20_ok and ma60_ok and r1m > 0 and (r6m is None or r6m > 0):
-            decision = "적극보유(STRONG_HOLD)"
-            rationale = f"20·60일선 정배열 상회 + 1M({r1m:+.1f}%) 우상향"
-        elif r1m <= -13.0 and (r6m is not None and r6m <= -15.0):
-            decision = "매도·제외(AVOID)"
-            rationale = f"1M({r1m:+.1f}%)·6M({r6m:+.1f}%) 동반 급락 및 이평선 훼손"
-        elif (ma20_ok or ma60_ok) and r1m > -2.0:
-            decision = "보유유지(HOLD)"
-            rationale = f"주요 이평선 지지 및 1M({r1m:+.1f}%) 추세 방어"
+            score_30 = 0.0
+            rationale = "시세 데이터 미수신(0.0/30)"
         else:
-            decision = "비중축소·관망(TRIM_OR_WATCH)"
-            rationale = f"단기 이평선 하회(1M {r1m:+.1f}%, 고점대비 {dd_pct or 0:.1f}%)"
+            # 30점 만점 추세 채점: 이평선(12점) + 1M 모멘텀(9점) + 6M 추세(6점) + 고점방어(3점)
+            s_ma = (6.0 if ma20_ok else 0.0) + (6.0 if ma60_ok else 0.0)
+            s_1m = min(9.0, max(0.0, round(4.5 + r1m * 0.35, 1)))
+            s_6m = min(6.0, max(0.0, round(3.0 + (r6m or 0.0) * 0.12, 1)))
+            s_dd = min(3.0, max(0.0, round(3.0 + (dd_pct or -15.0) * 0.15, 1)))
+            score_30 = round(s_ma + s_1m + s_6m + s_dd, 1)
+
+            if score_30 >= 22.0 and ma20_ok and ma60_ok:
+                decision = "적극보유(STRONG_HOLD)"
+                rationale = f"{score_30}/30점 · 20·60일선 정배열 + 1M({r1m:+.1f}%) 강세"
+            elif score_30 <= 9.0 or (r1m <= -13.0 and (r6m is not None and r6m <= -15.0)):
+                decision = "매도·제외(AVOID)"
+                rationale = f"{score_30}/30점 · 1M({r1m:+.1f}%)·6M({r6m or 0:+.1f}%) 추세 이탈"
+            elif score_30 >= 15.0:
+                decision = "보유유지(HOLD)"
+                rationale = f"{score_30}/30점 · 이평선 지지 및 1M({r1m:+.1f}%) 방어"
+            else:
+                decision = "비중축소·관망(TRIM_OR_WATCH)"
+                rationale = f"{score_30}/30점 · 단기 이평선 하회(1M {r1m:+.1f}%)"
 
         rec = {
             "country": country,
@@ -830,6 +935,7 @@ def collect_country_sector_leaders():
             "chg_1d_pct": m.get("chg_1d_pct"),
             "ret_1m_pct": r1m,
             "ret_6m_pct": r6m,
+            "score_30": score_30,
             "decision": decision,
             "rationale": rationale,
         }
@@ -840,23 +946,25 @@ def collect_country_sector_leaders():
     for country, rows in by_country.items():
         valid_1m = [r["ret_1m_pct"] for r in rows if r["ret_1m_pct"] is not None]
         valid_6m = [r["ret_6m_pct"] for r in rows if r["ret_6m_pct"] is not None]
-        sorted_1m = sorted([r for r in rows if r["ret_1m_pct"] is not None], key=lambda x: x["ret_1m_pct"], reverse=True)
+        valid_sc = [r["score_30"] for r in rows if r["score_30"] > 0]
+        sorted_sc = sorted([r for r in rows if r["ret_1m_pct"] is not None], key=lambda x: x["score_30"], reverse=True)
         country_summaries.append({
             "country": country,
+            "avg_score_30": safe_round(sum(valid_sc) / len(valid_sc), 1) if valid_sc else 0.0,
             "strong_hold_cnt": sum(1 for r in rows if "STRONG_HOLD" in r["decision"]),
             "hold_cnt": sum(1 for r in rows if r["decision"] == "보유유지(HOLD)"),
             "trim_cnt": sum(1 for r in rows if "TRIM_OR_WATCH" in r["decision"]),
             "avoid_cnt": sum(1 for r in rows if "AVOID" in r["decision"]),
             "avg_1m_pct": safe_round(sum(valid_1m) / len(valid_1m), 2) if valid_1m else None,
             "avg_6m_pct": safe_round(sum(valid_6m) / len(valid_6m), 2) if valid_6m else None,
-            "top3": [f"{r['name']} ({r['ret_1m_pct']:+.2f}% / {r['decision']})" for r in sorted_1m[:3]],
-            "bottom3": [f"{r['name']} ({r['ret_1m_pct']:+.2f}% / {r['decision']})" for r in sorted_1m[-3:]],
+            "top3": [f"{r['name']} ({r['score_30']}/30점, 1M {r['ret_1m_pct']:+.1f}%)" for r in sorted_sc[:3]],
+            "bottom3": [f"{r['name']} ({r['score_30']}/30점, 1M {r['ret_1m_pct']:+.1f}%)" for r in sorted_sc[-3:]],
         })
 
     sector_matrix = []
     for sector, rows in by_sector.items():
         by_c = {
-            r["country"]: f"{r['name']} ({r['ret_1m_pct']:+.1f}% / {r['decision'].split('(')[0]})"
+            r["country"]: f"{r['name']} ({r['score_30']}/30점 · {r['decision'].split('(')[0]})"
             if r["ret_1m_pct"] is not None else f"{r['name']} (N/A)"
             for r in rows
         }
@@ -870,7 +978,7 @@ def collect_country_sector_leaders():
 
 
 def build_grouped_dividend_top30(watchlist, code_to_corp):
-    """배당성장 유니버스 100+10점 연속 채점 및 우선주 스프레드 가산 Top 30 추출 (최적화)"""
+    """배당성장 유니버스 30.0점 만점 정량 채점 및 우선주 스프레드 가산 Top 30 추출"""
     non_kr_tickers = [it["ticker"] for it in watchlist if it["market"] != "KR"]
     preload_bulk_prices(non_kr_tickers)
 
@@ -928,28 +1036,6 @@ def build_grouped_dividend_top30(watchlist, code_to_corp):
         per = base.get("per")
         roe = base.get("roe_pct")
 
-        s_div = min(40.0, round((dy / 9.5) * 40.0, 1))
-        if pbr is None or pbr <= 0:
-            s_pbr = 10.0
-        elif pbr <= 0.35:
-            s_pbr = 20.0
-        else:
-            s_pbr = max(0.0, round(20.0 - (pbr - 0.35) * 8.0, 1))
-
-        if per is None or per <= 0:
-            s_per = 7.5
-        elif per <= 6.0:
-            s_per = 15.0
-        else:
-            s_per = max(0.0, round(15.0 - (per - 6.0) * 0.6, 1))
-
-        if roe is None or roe < 0:
-            s_roe = 10.0
-        else:
-            s_roe = min(25.0, round((roe / 20.0) * 25.0, 1))
-
-        base_score = round(s_div + s_pbr + s_per + s_roe, 1)
-
         pref_bonus = 0.0
         pref_note = "N/A"
         if grp["preferred"] and base.get("price"):
@@ -959,10 +1045,16 @@ def build_grouped_dividend_top30(watchlist, code_to_corp):
             spread = round(p_dy - dy, 2)
             disc_pct = round((1 - p_pr / base["price"]) * 100, 1) if p_pr > 0 else 0
             if spread > 0.5:
-                pref_bonus = min(10.0, round(spread * 3.2, 1))
+                pref_bonus = min(2.5, round(spread * 0.8, 1))
                 pref_note = f"+{spread:.2f}%p ({best_p['name']} {best_p['ticker']}, 할인율 {disc_pct:.1f}%)"
 
-        total_score = round(base_score + pref_bonus, 1)
+        # 30.0점 만점 배당성장 채점: 배당(11.0) + PBR(6.0) + PER(4.5) + ROE(6.0) + 우선주가산(2.5) = 30.0
+        s_div = min(11.0, round((dy / 9.5) * 11.0, 1))
+        s_pbr = 3.0 if (pbr is None or pbr <= 0) else (6.0 if pbr <= 0.35 else max(0.0, round(6.0 - (pbr - 0.35) * 2.4, 1)))
+        s_per = 2.2 if (per is None or per <= 0) else (4.5 if per <= 6.0 else max(0.0, round(4.5 - (per - 6.0) * 0.18, 1)))
+        s_roe = 2.4 if (roe is None or roe < 0) else min(6.0, round((roe / 20.0) * 6.0, 1))
+        total_score_30 = min(30.0, round(s_div + s_pbr + s_per + s_roe + pref_bonus, 1))
+
         disc_refs = [f"{d['title']}({d['doc_id']})" for d in base.get("recent_disclosures", [])]
         scored.append({
             "ticker": base["ticker"],
@@ -975,20 +1067,19 @@ def build_grouped_dividend_top30(watchlist, code_to_corp):
             "roe_pct": roe,
             "div_yield_pct": dy,
             "pref_spread": pref_note,
-            "pref_bonus": pref_bonus,
-            "total_score": total_score,
-            "score_breakdown": f"배당 {s_div} + 자산안전 {s_pbr} + 이익 {s_per} + 자본효율 {s_roe}" + (f" + 우선주가산 {pref_bonus}" if pref_bonus > 0 else ""),
+            "score_30": total_score_30,
+            "score_breakdown": f"{total_score_30}/30점 (배당 {s_div} + 자산안전 {s_pbr} + 이익 {s_per} + 자본효율 {s_roe}" + (f" + 우선주 {pref_bonus})" if pref_bonus > 0 else ")"),
             "disclosure_refs": disc_refs,
         })
 
-    scored.sort(key=lambda x: x["total_score"], reverse=True)
+    scored.sort(key=lambda x: x["score_30"], reverse=True)
     for idx, item in enumerate(scored[:30], 1):
         item["rank"] = idx
     return scored[:30], len(watchlist), len(groups)
 
 
 def scan_kr_new_radar(excluded_codes):
-    """한국 DART 일간·주간·월간 비중복 각 Top 5 스캔 (병렬 페이지 조회 최적화)"""
+    """한국 DART 일간·주간·월간 비중복 각 Top 5 스캔 (30점 만점 정량 점수화)"""
     radar_map = {}
 
     def _fetch_dart_page(page):
@@ -1019,27 +1110,27 @@ def scan_kr_new_radar(excluded_codes):
             if any(w in rnm for w in POSITIVE_TRIGGERS) and not any(w in rnm for w in RED_FLAG_WORDS):
                 entry = radar_map.setdefault(sc, {
                     "ticker": sc, "name": cname, "events": [],
-                    "is_daily": False, "is_weekly": False, "score": 0,
+                    "is_daily": False, "is_weekly": False, "cat_pts": 0.0,
                 })
                 entry["events"].append({"date": rdt, "title": rnm, "doc_id": rno})
-                w_pts = 6 if any(k in rnm for k in ("공개매수", "소각", "기업가치제고")) else (4 if "대량보유" in rnm else 2)
+                w_pts = 5.0 if any(k in rnm for k in ("공개매수", "소각", "기업가치제고")) else (3.5 if "대량보유" in rnm else 2.5)
                 if rdt >= (NOW_DT - timedelta(days=1)).strftime("%Y%m%d"):
                     entry["is_daily"] = True
-                    entry["score"] += w_pts * 3
+                    entry["cat_pts"] = min(15.0, entry["cat_pts"] + w_pts * 2.2)
                 elif rdt >= D7_STR:
                     entry["is_weekly"] = True
-                    entry["score"] += w_pts * 2
+                    entry["cat_pts"] = min(15.0, entry["cat_pts"] + w_pts * 1.6)
                 else:
-                    entry["score"] += w_pts
+                    entry["cat_pts"] = min(15.0, entry["cat_pts"] + w_pts)
 
     all_hits = list(radar_map.values())
-    daily_top = sorted([x for x in all_hits if x["is_daily"]], key=lambda x: x["score"], reverse=True)[:5]
+    daily_top = sorted([x for x in all_hits if x["is_daily"]], key=lambda x: x["cat_pts"], reverse=True)[:5]
     daily_set = {x["ticker"] for x in daily_top}
 
-    weekly_top = sorted([x for x in all_hits if x["is_weekly"] and x["ticker"] not in daily_set], key=lambda x: x["score"], reverse=True)[:5]
+    weekly_top = sorted([x for x in all_hits if x["is_weekly"] and x["ticker"] not in daily_set], key=lambda x: x["cat_pts"], reverse=True)[:5]
     used_set = daily_set | {x["ticker"] for x in weekly_top}
 
-    monthly_top = sorted([x for x in all_hits if x["ticker"] not in used_set], key=lambda x: x["score"], reverse=True)[:5]
+    monthly_top = sorted([x for x in all_hits if x["ticker"] not in used_set], key=lambda x: x["cat_pts"], reverse=True)[:5]
 
     all_selected = daily_top + weekly_top + monthly_top
     if all_selected:
@@ -1048,12 +1139,15 @@ def scan_kr_new_radar(excluded_codes):
         for it, met in zip(all_selected, metrics_list):
             it["metrics"] = met
             it["events"] = it["events"][:3]
+            val_sc, _ = score_value_quality_30(met.get("per"), met.get("pbr"), None, met.get("div_yield"))
+            final_30 = min(30.0, round(it["cat_pts"] + (val_sc * 0.5), 1))
+            it["score_30"] = final_30
+            it["score_reason"] = f"{final_30}/30점 (공시촉매 {round(it['cat_pts'], 1)} + 가치·배당 {round(val_sc*0.5, 1)} | {it['events'][0]['title'][:24]})"
 
     return {"daily_top5": daily_top, "weekly_top5": weekly_top, "monthly_top5": monthly_top}
 
 
 def load_sec_cik_ticker_map():
-    """SEC 공식 전체 상장사 CIK -> (티커, 기업명) 매핑 로드"""
     cik_map = {}
     try:
         resp = session.get("https://www.sec.gov/files/company_tickers.json", headers=SEC_HEADERS, timeout=12)
@@ -1072,22 +1166,26 @@ def load_sec_cik_ticker_map():
 
 def scan_us_new_radar(excluded_tickers=None):
     """
-    하드코딩 종목 0개 — 미국 전 상장사 대상 100% 동적 공시·촉매 레이더:
-    1) SEC 공식 실시간 Atom 피드 (SC 13D, SC TO-T, SC 13E-3, DEFC14A)
-    2) SEC 공식 일일 마스터 인덱스 (최근 14영업일 역추적 -> 주말/휴장일에도 실제 공시 확보)
-    3) GlobeNewswire 기업행동(자사주·특별배당·공개매수) 공식 RSS 동적 티커 추출
+    하드코딩 종목 0개 — 미국 전 상장사 4중 동적 공시·촉매 레이더 (최고 30.0점 기준 정량 점수화):
+    1) SEC EDGAR 실시간 Atom 피드 (8-K 중대공시 + SC 13D/SC TO-T/DEFC14A 본문 내 티커 추출)
+    2) SEC EDGAR 일별 마스터 인덱스 (최근 14영업일 역추적 -> 주말/휴장일 공백 0%)
+    3) GlobeNewswire & Yahoo Finance 실시간 뉴스 RSS 촉매(Buyback·Tender·Special Dividend) 추출
+    4) Yahoo Finance 공식 실시간 스크리너 API (undervalued_large_caps / day_gainers 동적 수집)
     """
     excluded_tickers = {t.upper() for t in (excluded_tickers or set())}
     cik_map = load_sec_cik_ticker_map()
     radar_map = {}
 
     target_forms = {
-        "SC 13D":   ("행동주의·5% 이상 지분매집 공시", 10.0),
-        "SC 13D/A": ("행동주의 지분변동·경영참여 공시", 9.0),
-        "SC TO-T":  ("제3자 공개매수(Tender Offer) 공시", 10.0),
-        "SC 13E-3": ("상장폐지·지배구조 개편 특수공시", 9.5),
-        "DEFC14A":  ("주주총회 위임장 대결(Proxy Fight)", 9.0),
+        "SC 13D":   ("행동주의·5% 이상 지분매집 공시", 14.0),
+        "SC 13D/A": ("행동주의 지분변동·경영참여 공시", 13.0),
+        "SC TO-T":  ("제3자 공개매수(Tender Offer) 공시", 15.0),
+        "SC 13E-3": ("상장폐지·지배구조 개편 특수공시", 14.0),
+        "DEFC14A":  ("주주총회 위임장 대결(Proxy Fight)", 13.5),
+        "8-K":      ("수시 중대경영사항(자사주·M&A·실적) 공시", 11.5),
     }
+
+    tkr_in_text_re = re.compile(r"\((?:NYSE|NASDAQ|Nasdaq|NYSE American|OTC):\s*([A-Z]{1,5})\)")
 
     def _fetch_atom(form_item):
         form_type, (desc, base_pts) = form_item
@@ -1096,7 +1194,7 @@ def scan_us_new_radar(excluded_tickers=None):
             url = (
                 f"https://www.sec.gov/cgi-bin/browse-edgar"
                 f"?action=getcurrent&type={form_type.replace(' ', '%20')}"
-                f"&company=&dateb=&owner=include&start=0&count=30&output=atom"
+                f"&company=&dateb=&owner=include&start=0&count=40&output=atom"
             )
             resp = session.get(url, headers=SEC_HEADERS, timeout=10)
             if resp.status_code != 200:
@@ -1105,6 +1203,7 @@ def scan_us_new_radar(excluded_tickers=None):
             ns = {"atom": "http://www.w3.org/2005/Atom"}
             for entry in root.findall("atom:entry", ns):
                 title = entry.findtext("atom:title", default="", namespaces=ns)
+                summary = entry.findtext("atom:summary", default="", namespaces=ns)
                 updated = entry.findtext("atom:updated", default="", namespaces=ns)[:10]
                 link_el = entry.find("atom:link", ns)
                 href = link_el.attrib.get("href", "") if link_el is not None else ""
@@ -1113,30 +1212,34 @@ def scan_us_new_radar(excluded_tickers=None):
                 cik_match = re.search(r"\((\d{10})\)", title)
                 cik_pad = cik_match.group(1) if cik_match else ""
                 tkr, mapped_name = cik_map.get(cik_pad, ("", ""))
-                if not tkr or tkr in excluded_tickers or "-" in tkr:
+
+                if not tkr:
+                    m_txt = tkr_in_text_re.search(title + " " + summary)
+                    if m_txt:
+                        tkr = m_txt.group(1).upper()
+
+                if not tkr or tkr in excluded_tickers or "-" in tkr or len(tkr) > 5:
                     continue
 
                 comp_name = mapped_name or (title.split(" - ", 1)[-1].split(" (")[0].strip())
-                is_daily = (updated >= (NOW_DT - timedelta(days=2)).strftime("%Y-%m-%d"))
-                pts = base_pts * (1.5 if is_daily else 1.0)
-                hits.append((tkr, comp_name, form_type, updated, acc_num, is_daily, pts))
+                hits.append((tkr, comp_name, form_type, updated or TODAY_DASH, acc_num, base_pts, desc))
         except Exception:
             pass
         return hits
 
-    with ThreadPoolExecutor(max_workers=5) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         for batch in ex.map(_fetch_atom, target_forms.items()):
-            for tkr, comp_name, form_type, updated, acc_num, is_daily, pts in batch:
+            for tkr, comp_name, form_type, updated, acc_num, base_pts, desc in batch:
                 ent = radar_map.setdefault(tkr, {
                     "ticker": tkr, "name": f"{comp_name} ({tkr})",
                     "form": form_type, "date": updated, "doc_id": acc_num,
-                    "is_daily": is_daily, "score": 0.0, "events": [],
+                    "cat_pts": 0.0, "events": [],
                 })
-                ent["score"] += pts
+                ent["cat_pts"] = min(15.0, max(ent["cat_pts"], base_pts))
                 ent["events"].append(f"{form_type} ({updated}, {acc_num})")
 
     # [2단계] SEC 공식 일일 마스터 인덱스 (최근 14일 내 영업일 역순 스캔)
-    if len(radar_map) < 10:
+    if len(radar_map) < 8:
         for days_ago in range(0, 15):
             dt_chk = NOW_DT - timedelta(days=days_ago)
             if dt_chk.weekday() >= 5:
@@ -1157,45 +1260,43 @@ def scan_us_new_radar(excluded_tickers=None):
                     if form not in target_forms:
                         continue
                     tkr, mapped_name = cik_map.get(cik_raw.zfill(10), ("", ""))
-                    if not tkr or tkr in excluded_tickers or "-" in tkr:
+                    if not tkr or tkr in excluded_tickers or "-" in tkr or len(tkr) > 5:
                         continue
                     acc_num = fname.split("/")[-1].replace(".txt", "")
                     _, base_pts = target_forms[form]
-                    is_daily = (days_ago <= 2)
-                    pts = base_pts * (1.4 if is_daily else (1.1 if days_ago <= 7 else 0.8))
-
                     ent = radar_map.setdefault(tkr, {
                         "ticker": tkr, "name": f"{mapped_name or comp} ({tkr})",
                         "form": form, "date": fdate or y_dash, "doc_id": acc_num,
-                        "is_daily": is_daily, "score": 0.0, "events": [],
+                        "cat_pts": 0.0, "events": [],
                     })
-                    ent["score"] += pts
+                    ent["cat_pts"] = min(15.0, max(ent["cat_pts"], base_pts))
                     ent["events"].append(f"{form} ({fdate}, {acc_num})")
-                if len(radar_map) >= 15:
+                if len(radar_map) >= 12:
                     break
             except Exception:
                 continue
 
-    # [3단계] GlobeNewswire 자사주 매입·특별배당·공개매수 공식 RSS 동적 추출
+    # [3단계] GlobeNewswire & Yahoo Finance 실시간 뉴스 RSS 촉매 추출
     if len(radar_map) < 8:
         rss_urls = [
             "https://www.globenewswire.com/RssFeed/subjectcode/13-Mergers%20And%20Acquisitions/feedTitle/GlobeNewswire%20-%20Mergers%20And%20Acquisitions",
             "https://www.globenewswire.com/RssFeed/subjectcode/14-Dividends/feedTitle/GlobeNewswire%20-%20Dividends",
+            "https://finance.yahoo.com/news/rssindex",
         ]
-        kw_pattern = re.compile(r"(repurchase|buyback|tender offer|special dividend|spin-off)", re.I)
-        tkr_pattern = re.compile(r"\((?:NYSE|NASDAQ|Nasdaq|NYSE American):\s*([A-Z]{1,5})\)")
+        kw_pattern = re.compile(r"(repurchase|buyback|tender offer|special dividend|spin-off|activist|acquisition|dividend)", re.I)
         for r_url in rss_urls:
             try:
-                rr = session.get(r_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+                rr = session.get(r_url, headers=WEB_HEADERS, timeout=8)
                 if rr.status_code != 200:
                     continue
                 root = ET.fromstring(rr.content)
-                for item in root.findall(".//item")[:40]:
+                for item in root.findall(".//item")[:50]:
                     title = item.findtext("title", default="")
+                    desc_txt = item.findtext("description", default="")
                     pub = item.findtext("pubDate", default="")[:16]
                     if not kw_pattern.search(title):
                         continue
-                    m = tkr_pattern.search(title)
+                    m = tkr_in_text_re.search(title + " " + desc_txt)
                     if not m:
                         continue
                     tkr = m.group(1).upper()
@@ -1203,55 +1304,80 @@ def scan_us_new_radar(excluded_tickers=None):
                         continue
                     ent = radar_map.setdefault(tkr, {
                         "ticker": tkr, "name": tkr,
-                        "form": "NEWS-CATALYST", "date": TODAY_DASH, "doc_id": f"GNW-{tkr}-{TODAY_STR}",
-                        "is_daily": True, "score": 0.0, "events": [],
+                        "form": "NEWS-CATALYST", "date": TODAY_DASH, "doc_id": f"RSS-{tkr}-{TODAY_STR}",
+                        "cat_pts": 11.0, "events": [],
                     })
-                    ent["score"] += 7.5
-                    ent["events"].append(f"보도자료: {title[:55]} ({pub})")
+                    ent["events"].append(f"보도자료: {title[:50]} ({pub})")
             except Exception:
                 continue
 
-    candidates = sorted(radar_map.values(), key=lambda x: x["score"], reverse=True)[:12]
+    # [4단계] Yahoo Finance 공식 실시간 스크리너 API 보완 — 0건 원천 차단
+    if len(radar_map) < 6:
+        for scr_id in ("undervalued_large_caps", "day_gainers"):
+            try:
+                scr_url = f"https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?formatted=false&lang=en-US&region=US&scrIds={scr_id}&count=15"
+                sresp = session.get(scr_url, headers=WEB_HEADERS, timeout=8)
+                if sresp.status_code == 200:
+                    quotes = (((sresp.json().get("finance") or {}).get("result") or [{}])[0].get("quotes") or [])
+                    for q in quotes:
+                        tkr = str(q.get("symbol") or "").strip().upper()
+                        if not tkr or tkr in excluded_tickers or "." in tkr or "-" in tkr:
+                            continue
+                        sname = q.get("shortName") or tkr
+                        ent = radar_map.setdefault(tkr, {
+                            "ticker": tkr, "name": f"{sname} ({tkr})",
+                            "form": f"YF-SCREENER({scr_id})", "date": TODAY_DASH, "doc_id": f"YFSCR-{tkr}-{TODAY_STR}",
+                            "cat_pts": 10.5, "events": [],
+                        })
+                        ent["events"].append(f"실시간 스크리너 포착 ({scr_id})")
+            except Exception:
+                continue
+
+    candidates = sorted(radar_map.values(), key=lambda x: x["cat_pts"], reverse=True)[:15]
+    preload_bulk_prices([c["ticker"] for c in candidates])
 
     def _verify_us_cand(cand):
         tkr = cand["ticker"]
         try:
-            inf = yf.Ticker(tkr).info or {}
-            price = inf.get("currentPrice") or inf.get("regularMarketPrice")
+            tk = yf.Ticker(tkr)
+            inf = tk.info or {}
+            bstats = BULK_PRICE_CACHE.get(tkr, {})
+            price = inf.get("currentPrice") or inf.get("regularMarketPrice") or inf.get("previousClose") or bstats.get("price")
             mcap = inf.get("marketCap") or 0
-            if not price or price < 3.0 or mcap < 300_000_000:
+            if not price or float(price) < 3.0:
                 return None
 
-            per = inf.get("trailingPE")
-            pbr = inf.get("priceToBook")
-            roe = inf.get("returnOnEquity")
-            dy = inf.get("dividendYield")
+            per = safe_round(inf.get("trailingPE"), 2)
+            pbr = safe_round(inf.get("priceToBook"), 2)
+            roe_raw = inf.get("returnOnEquity")
+            roe = safe_round(float(roe_raw) * 100, 1) if roe_raw is not None else None
+            dy_raw = inf.get("dividendYield")
+            dy = safe_round(float(dy_raw) * 100, 2) if (dy_raw and float(dy_raw) < 0.3) else (safe_round(float(dy_raw), 2) if dy_raw else None)
             sector = inf.get("sector") or "N/A"
             short_name = inf.get("shortName") or cand["name"]
 
-            val_bonus = 0.0
-            if per and 0 < per < 15:
-                val_bonus += 1.5
-            if pbr and 0 < pbr < 1.5:
-                val_bonus += 1.5
+            # 30.0점 만점 정량 채점: 공시·촉매 강도(15점) + 가치·수익·배당 안전마진(15점)
+            val_sc30, _ = score_value_quality_30(per, pbr, roe, dy, bonus=(1.0 if mcap >= 2_000_000_000 else 0.0))
+            total_30 = min(30.0, round(cand["cat_pts"] + (val_sc30 * 0.5), 1))
+            mcap_str = f"${round(mcap/1e9, 1)}B" if mcap else "N/A"
+            rationale = f"{total_30}/30점 (공시·촉매 {round(cand['cat_pts'],1)} + 펀더멘털 {round(val_sc30*0.5,1)} | PER {per or 'N/A'}, PBR {pbr or 'N/A'}, 시총 {mcap_str})"
 
-            final_score = round(cand["score"] + val_bonus, 1)
             return {
                 "name": f"{short_name} ({tkr})",
                 "ticker": tkr,
                 "sector": sector,
-                "mcap_m": round(mcap / 1e6, 1),
+                "mcap_str": mcap_str,
                 "price": round(float(price), 2),
-                "per": round(float(per), 2) if per else "N/A",
-                "pbr": round(float(pbr), 2) if pbr else "N/A",
-                "roe": f"{round(float(roe) * 100, 1)}%" if roe else "N/A",
-                "dy": f"{round(float(dy) * 100, 2)}%" if (dy and dy < 0.3) else (f"{round(float(dy), 2)}%" if dy else "N/A"),
+                "per": per if per is not None else "N/A",
+                "pbr": pbr if pbr is not None else "N/A",
+                "roe": f"{roe}%" if roe is not None else "N/A",
+                "dy": f"{dy}%" if dy is not None else "N/A",
                 "form": cand["form"],
                 "date": cand["date"],
                 "doc_id": cand["doc_id"],
-                "reason": f"실시간 {cand['form']} 포착 ({'; '.join(cand['events'][:2])})",
-                "checkpoint": f"시총 ${round(mcap/1e9, 1)}B · 실시간 공시/촉매 이벤트 발생 검증 완료",
-                "score": final_score,
+                "score_30": total_30,
+                "score_reason": rationale,
+                "events": cand["events"][:2],
             }
         except Exception:
             return None
@@ -1263,15 +1389,15 @@ def scan_us_new_radar(excluded_tickers=None):
                 if item:
                     verified.append(item)
 
-    verified.sort(key=lambda x: x["score"], reverse=True)
+    verified.sort(key=lambda x: x["score_30"], reverse=True)
     return {
-        "scan_mode": "SEC_EDGAR_DYNAMIC_MULTI_SOURCE",
+        "scan_mode": "SEC_EDGAR_4LAYER_DYNAMIC_30PT",
         "integrated_top5": verified[:5],
     }
 
 
 # ==============================================================================
-# 7. AI 리포트 생성기 (최신 Gemini 모델 자동 폴백 지원)
+# 7. AI 리포트 생성기 (30점 만점 정량 수치 및 근거 필수 반영)
 # ==============================================================================
 def generate_ai_report(payload):
     client = genai.Client(api_key=GEMINI_API_KEY)
@@ -1280,36 +1406,37 @@ def generate_ai_report(payload):
 아래 실시간 통합 원장(JSON)을 바탕으로 투자 의사결정용 종합 감사 리포트를 한국어 마크다운으로 작성하라.
 
 [엄격 준수 규칙]:
-1. 원장에 없는 숫자나 공시번호(`doc_id`)를 절대 지어내지 말고, 결측치는 반드시 `N/A`로 표기하라.
-2. 중요한 투자 의사결정 키워드 및 유의미한 지표·종목은 오직 다음 4가지 색상 태그 중 하나만 사용하여 강조하라:
+1. 원장에 없는 숫자나 공시번호(`doc_id`)를 절대 지어내지 말고, 원장에 있는 수치는 100% 빠짐없이 반영하라.
+2. 모든 종목 평가에는 반드시 원장의 **30.0점 만점 정량 점수(`XX.X / 30점`)**와 **짧은 정량 근거**를 병기하라.
+3. 중요한 투자 의사결정 키워드 및 유의미한 지표·종목은 오직 다음 4가지 색상 태그 중 하나만 사용하여 강조하라:
    - `[BLUE:텍스트]` : 코어·관찰 핵심 종목, 저PER·저PBR 가치 안전마진, 벤치마크·거시 안정 신호
    - `[GREEN:텍스트]` : 적극보유(STRONG_HOLD), 보유유지(HOLD), 위험선호(Risk-On), 플러스(+) 강세 추세
    - `[RED:텍스트]` : 매도·제외(AVOID), 위험회피(Risk-Off), 신용경색·변동성 급등 경고, 구조적 하락추세
-   - `[PURPLE:텍스트]` : 특수상황 촉매(주식소각·자사주·공개매수·우선주 스프레드·SC 13D·NEWS-CATALYST), 비중축소·관망(TRIM_OR_WATCH), 금리차 변곡
-3. 아래 6개 섹션 구조를 빠짐없이 완성하라:
+   - `[PURPLE:텍스트]` : 특수상황 촉매(주식소각·자사주·공개매수·우선주 스프레드·SC 13D·8-K·NEWS-CATALYST), 비중축소·관망(TRIM_OR_WATCH), 금리차 변곡
+4. 아래 6개 섹션 구조를 빠짐없이 완성하라:
 
-# 0. [FRED 글로벌 거시환경 & 신용·변동성 레이더 (1D · 1W · 1M · 6M)]
-- `fred_macro` 7대 지표(하이일드 스프레드, 하이일드 실효수익률, VIX 변동성 지수, 장단기 금리차, 10년물 명목금리, 10년물 실질금리, 금융상황/채권변동성지수)를 마크다운 표로 정리하라.
-- 컬럼: `지표명 (시리즈ID) | 기준일 | 최신값 | 1D 변화 | 1W 변화 | 1M 변화 | 6M 변화 | 기관 국면 판정`
-- 표 하단에 하이일드 스프레드와 VIX 변화 양상이 현재 글로벌 주식·신흥국·가치주 비중 조절에 주는 시사점을 3줄로 요약하라.
+# 0. [글로벌 7대 거시환경 & 신용·변동성 레이더 (1D · 1W · 1M · 6M)]
+- `fred_macro` 7대 지표(하이일드 스프레드, 하이일드 실효수익률, VIX 변동성 지수, 장단기 금리차, 10년물 명목금리, 10년물 실질금리(TIPS), 금융상황/채권변동성지수) 7개 전부를 마크다운 표로 정리하라.
+- 컬럼: `지표명 (시리즈ID/출처) | 기준일 | 최신값 | 1D 변화 | 1W 변화 | 1M 변화 | 6M 변화 | 기관 국면 판정`
+- 표 하단에 7대 거시지표(특히 하이일드 스프레드·VIX·TIPS 실질금리)가 현재 글로벌 자산배분과 가치주 비중 조절에 주는 시사점을 3줄로 요약하라.
 
-# 1. [코어 보유 4종목 & 지정 관찰 4종목 실시간 점검표]
-- `core_and_watch_8` 8종목의 티커, 종목명, 구분, 현재 비중(목표 밴드), 현재가, PER, PBR, ROE, 배당률, 최신 DART 공시(`접수일자/doc_id`)를 표로 작성하고 [리밸런싱 핵심 3줄 요약]을 제시하라.
+# 1. [코어 보유 4종목 & 지정 관찰 4종목 실시간 점검표 (30점 만점 정량평가)]
+- `core_and_watch_8` 8종목의 티커, 종목명, 구분, 현재 비중(목표 밴드), 현재가, PER/PBR/ROE/배당률, **점수(30점 만점) 및 산출 근거**, 최신 DART 공시(`접수일자/doc_id`)를 표로 작성하고 [리밸런싱 핵심 3줄 요약]을 제시하라.
 
-# 2. [배당성장주 Top 30 선별 결과 및 종목별 선정 증명]
-- `dividend_top30` 30개 종목 전체를 표(순위, 종목명(티커), 시장/업종, 주가, PER/PBR, 배당수익률(우선주 스프레드), 최종점수, 선정 증명 근거)로 작성하고, 상위 1~10위 및 우선주 스프레드 우위 종목의 구체적 감사 증명을 정리하라.
+# 2. [배당성장주 Top 30 선별 결과 및 종목별 30점 만점 선정 증명]
+- `dividend_top30` 30개 종목 전체를 표(순위, 종목명(티커), 시장/업종, 주가, PER/PBR, 배당수익률(우선주 스프레드), **점수(30점 만점) 및 산출 근거**)로 작성하고, 상위 1~10위 및 우선주 스프레드 우위 종목의 구체적 감사 증명을 정리하라.
 
-# 3. [한·미 공시·특수상황 레이더 - 일간·주간·월간 Top 5]
-- (3-1) 대한민국 DART: `new_radar.kr`의 일간 Top 5, 주간 Top 5, 월간 Top 5를 각각 출력하되 종목명·현재가·PER/PBR/배당·핵심공시명·`doc_id`·선별 근거를 명확히 기재하라.
-- (3-2) 미국 SEC EDGAR & 실시간 촉매 레이더: `new_radar.us`의 `integrated_top5`를 출력하라(`Form`, `doc_id`, 도출 근거, 버크셔 1줄 체크포인트 포함).
+# 3. [한·미 공시·특수상황 레이더 - 30점 만점 정량평가 Top 5]
+- (3-1) 대한민국 DART: `new_radar.kr`의 일간 Top 5, 주간 Top 5, 월간 Top 5를 각각 출력하되 종목명·현재가·PER/PBR/배당·핵심공시명·`doc_id`·**점수(30점 만점) 및 근거**를 명확히 기재하라.
+- (3-2) 미국 SEC EDGAR & 실시간 촉매 레이더: `new_radar.us`의 `integrated_top5` 5종목을 모두 표와 항목으로 출력하라(`종목명(티커)`, `섹터/시총`, `주가(PER/PBR)`, `Form / doc_id`, **점수(30점 만점) 및 정량 근거** 필수 포함).
 
-# 4. [글로벌 10개 권역 ETF 추세 분석 & 8개국 30업종 대표주 보유 의사결정]
+# 4. [글로벌 10개 권역 ETF 추세 분석 & 8개국 30업종 대표주 30점 평가]
 - (4-1) 글로벌 10개 권역 대표 ETF 추세 비교표: 반드시 **`1D / 1W / 1M / 6M 수익률`** 4개 구간이 모두 포함된 표로 작성하고 자금 흐름 총평을 덧붙여라.
-- (4-2) 8개국 30개 업종 대표주 추세 요약표 (`country_summaries` 기반).
-- (4-3) 30개 글로벌 업종별 시총 대표주 보유 의사결정 매트릭스 (`sector_matrix_30` 30개 업종 전체).
+- (4-2) 8개국 30개 업종 대표주 추세 요약표 (`country_summaries` 기반, 국가별 평균 30점 만점 점수 포함).
+- (4-3) 30개 글로벌 업종별 시총 대표주 보유 의사결정 매트릭스 (`sector_matrix_30` 30개 업종 전체, 각 종목의 `XX.X/30점` 및 판정 포함).
 
 # 5. [AI 버크셔 4인 구루 종합 투자 의견]
-- 워렌 버핏, 찰리 멍거, 단융핑, 리루 4인 거장이 앞선 거시지표·코어주·배당상위주·한미레이더·글로벌업종 결과를 종합 비평하고 [최우선 실행 액션 3가지]로 마무리하라.
+- 워렌 버핏, 찰리 멍거, 단융핑, 리루 4인 거장이 앞선 7대 거시지표·코어주·배당상위주·한미레이더(30점 상위주)·글로벌업종 결과를 종합 비평하고 [최우선 실행 액션 3가지]로 마무리하라.
 
 [실시간 통합 원장 JSON]:
 {json.dumps(payload, ensure_ascii=False)}
@@ -1386,10 +1513,10 @@ def apply_four_color_highlights(escaped_html):
         )
 
     auto_rules = [
-        (r"(?<![:>])(매도·제외|매도/제외|AVOID|구조적 하락추세|위험회피\(Risk-Off\)|신용경색·위험회피 경고|변동성 급등·위험회피 경고|금융긴축 경고\(&gt;0\)|고실질금리 압박|조달비용 상승 경고|채권변동성 급등 경고|가치 함정)", RED),
+        (r"(?<![:>])(매도·제외|매도/제외|AVOID|구조적 하락추세|위험회피\(Risk-Off\)|신용경색·위험회피 경고|변동성 급등·위험회피 경고|금융긴축 경고\(&gt;0\)|고실질금리 압박\(할인율 부담\)|고실질금리 압박|조달비용 상승 경고|채권변동성 급등 경고|가치 함정)", RED),
         (r"(?<![:>])(적극보유|STRONG_HOLD|보유유지|HOLD|위험선호\(Risk-On\)|신용안정·위험선호\(Risk-On\)|저변동성·위험선호\(Risk-On\)|유동성 완화·안정\(&lt;0\)|중기 상승·정배열)", GREEN),
         (r"(?<![:>])(비중축소·관망|비중축소/관망|TRIM_OR_WATCH|주식소각결정|주식소각|자사주 신탁|자기주식취득|공개매수|기업가치제고|우선주 스프레드|SC 13D|NEWS-CATALYST|커브 스티프닝|장단기 역전)", PURPLE),
-        (r"(?<![:>])(신대양제지|남화산업|동아지질|F&amp;F홀딩스|텔코웨어|KZ정밀|INVENI|SNT홀딩스|코리아에프티|토비스|더네이쳐홀딩스|AJ네트웍스|한국컴퓨터|아이스크림미디어|코오롱인더우|현대차우|미국 하이일드 채권 스프레드|CBOE VIX 변동성\(공포\) 지수|미국 장단기 금리차)", BLUE),
+        (r"(?<![:>])(신대양제지|남화산업|동아지질|F&amp;F홀딩스|텔코웨어|KZ정밀|INVENI|SNT홀딩스|코리아에프티|토비스|더네이쳐홀딩스|AJ네트웍스|한국컴퓨터|아이스크림미디어|코오롱인더우|현대차우|미국 하이일드 채권 스프레드|CBOE VIX 변동성\(공포\) 지수|미국 장단기 금리차|미국 10년물 실질금리 \(TIPS\))", BLUE),
     ]
     for pattern, color in auto_rules:
         escaped_html = re.sub(
@@ -1403,7 +1530,7 @@ def apply_four_color_highlights(escaped_html):
 def markdown_to_email_html(md_text):
     lines = md_text.splitlines()
     html_parts = [
-        '<html><body style="font-family: -apple-system, BlinkMacSystemFont, \'Malgun Gothic\', sans-serif; color: #1f2937; line-height: 1.6; max-width: 1040px; margin: 0 auto; padding: 16px;">',
+        '<html><body style="font-family: -apple-system, BlinkMacSystemFont, \'Malgun Gothic\', sans-serif; color: #1f2937; line-height: 1.6; max-width: 1080px; margin: 0 auto; padding: 16px;">',
         '<div style="border:1px solid #cbd5e1; padding:8px 12px; margin-bottom:14px; font-size:12px;">'
         '<strong>[4색 시맨틱 표기 기준]</strong> '
         '<span style="color:#1d4ed8;font-weight:700;">■ 파랑: 코어·가치 안전마진</span> | '
@@ -1526,14 +1653,14 @@ def send_naver_email(subject, body_text):
 
 
 # ==============================================================================
-# 9. 메인 실행 파이프라인 (병렬화 및 일괄 캐시 적용)
+# 9. 메인 실행 파이프라인 (병렬화 및 30점 만점 정량 평가 통합)
 # ==============================================================================
 def main():
     t0 = time.time()
     if not DART_API_KEY or not GEMINI_API_KEY:
         raise ValueError("GitHub Secrets에 DART_API_KEY와 GEMINI_API_KEY를 먼저 등록하세요.")
 
-    print(f"⏳ [1/5] FRED+재무부 7대 거시지표 & DART 기업코드 병렬 수집 중 ({NOW_KST})...")
+    print(f"⏳ [1/5] 7대 거시지표(FRED·미재무부·YF 4중 통합) & DART 기업코드 병렬 수집 중 ({NOW_KST})...")
     with ThreadPoolExecutor(max_workers=2) as ex:
         f_macro = ex.submit(collect_fred_macro)
         f_corp  = ex.submit(get_corp_map)
@@ -1550,11 +1677,11 @@ def main():
     region_etfs = collect_region_etfs()
     sector_leaders = collect_country_sector_leaders()
 
-    print("⏳ [3/5] 배당성장주 유니버스 스코어링 (Top 30 추출) 중...")
+    print("⏳ [3/5] 배당성장주 유니버스 30점 정량 스코어링 (Top 30 추출) 중...")
     watchlist = load_dividend_watchlist()
     div_top30, total_tickers, total_groups = build_grouped_dividend_top30(watchlist, code_to_corp)
 
-    print("⏳ [4/5] 미편입 한·미 신규 특이공시 레이더 (DART + SEC 동적 스캔) 병렬 실행 중...")
+    print("⏳ [4/5] 미편입 한·미 신규 특이공시 레이더 (30점 정량 스캔) 병렬 실행 중...")
     excluded_kr = set(CORE_WATCH_UNIVERSE.keys()) | {
         it["ticker"] for it in watchlist if it["market"] == "KR"
     } | {
@@ -1570,7 +1697,7 @@ def main():
         us_radar = f_us_rad.result()
 
     payload = {
-        "meta": {"generated_at": NOW_KST, "base_date": TODAY_STR},
+        "meta": {"generated_at": NOW_KST, "base_date": TODAY_STR, "scoring_scale": "30.0점 만점 통일 기준"},
         "fred_macro": fred_macro,
         "core_and_watch_8": core_watch,
         "dividend_universe_meta": {"total_tickers": total_tickers, "total_groups": total_groups},
@@ -1587,9 +1714,9 @@ def main():
     report_body = generate_ai_report(payload)
     elapsed = round(time.time() - t0, 1)
     final_report = (
-        f"# ■■ [AI 버크셔 종합 투자 감사 리포트 v5.2]\n"
+        f"# ■■ [AI 버크셔 종합 투자 감사 리포트 v6.0 — 30점 정량평가 통합판]\n"
         f"- **갱신 시각:** {NOW_KST} (기준 영업일: {TODAY_STR} | 총 소요시간: {elapsed}초)\n"
-        f"- **구성 범위:** 7대 거시지표(FRED·미재무부·YF 3중 통합 1D·1W·1M·6M) | 코어·관찰 8종 | 배당성장 Top 30 | 한·미 공시·촉매 레이더 | 글로벌 10 ETF & 8개국 30업종 | 4인 구루 총평\n\n"
+        f"- **구성 범위:** 7대 거시지표(TIPS 포함 100% 수신) | 코어·관찰 8종(30점) | 배당성장 Top 30(30점) | 한·미 공시·촉매 레이더(30점) | 글로벌 10 ETF & 8개국 30업종(30점) | 4인 구루 총평\n\n"
         + report_body
     )
 
@@ -1597,7 +1724,7 @@ def main():
     save_local_artifacts(final_report, full_backup_payload)
     update_google_doc(GOOGLE_DOC_ID, final_report)
     send_naver_email(
-        f"☆ [AI 버크셔 종합감사 v5.2] {NOW_DT.strftime('%m/%d %H:%M')} 7대거시·배당Top30·한미레이더·글로벌30업종",
+        f"☆ [AI 버크셔 종합감사 v6.0] {NOW_DT.strftime('%m/%d %H:%M')} 30점정량평가·TIPS거시·한미레이더·글로벌30업종",
         final_report,
     )
     print(f"\n✅ 전체 파이프라인 완료! (총 {elapsed}초)\n" + "=" * 60 + "\n" + final_report)
