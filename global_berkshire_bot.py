@@ -1,4 +1,4 @@
-import os, io, re, json, time, math, zipfile, smtplib, argparse, requests
+import os, io, re, json, time, math, zipfile, smtplib, requests
 import pandas as pd
 import yfinance as yf
 import xml.etree.ElementTree as ET
@@ -29,13 +29,12 @@ CONFIG_PATH = "portfolio_config.json"
 DART_API_BASE = "https://opendart.fss.or.kr/api"
 DART_VIEW_BASE = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
 NAVER_M_BASE = "https://m.stock.naver.com/api/stock"
-SEC_SUB_BASE = "https://data.sec.gov/submissions"
 SEC_SEARCH_URL = "https://efts.sec.gov/LATEST/search-index"
 SEC_RSS_BASE = "https://www.sec.gov/cgi-bin/browse-edgar"
 TREASURY_CSV_BASE = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv"
 
 SEC_HEADERS = {
-    "User-Agent": "GlobalBerkshireAudit/6.1 (contact: pakjuny@naver.com)",
+    "User-Agent": "GlobalBerkshireAudit/6.2 (contact: pakjuny@naver.com)",
     "Accept-Encoding": "gzip, deflate",
     "Accept": "application/json, text/xml, application/atom+xml, */*",
 }
@@ -48,8 +47,6 @@ D7_STR = (NOW_DT - timedelta(days=7)).strftime("%Y%m%d")
 D30_STR = (NOW_DT - timedelta(days=30)).strftime("%Y%m%d")
 D90_STR = (NOW_DT - timedelta(days=90)).strftime("%Y%m%d")
 TODAY_DASH = NOW_DT.strftime("%Y-%m-%d")
-US_DAILY_DASH = (NOW_DT - timedelta(days=2)).strftime("%Y-%m-%d")
-US_D7_DASH = (NOW_DT - timedelta(days=8)).strftime("%Y-%m-%d")
 US_D30_DASH = (NOW_DT - timedelta(days=31)).strftime("%Y-%m-%d")
 
 session = requests.Session()
@@ -82,7 +79,6 @@ REGION_ETFS = [
     {"region": "아세안", "ticker": "ASEA", "name": "Global X FTSE Southeast Asia"},
 ]
 
-# 8개국 x 30업종 = 240종목 (상폐·티커변경 5종목 교체 완료: TTWO, CTR.VN, PVD.VN, CMG.VN, GEX.VN)
 COUNTRY_SECTOR_LEADERS = {
     "KR": [
         ("반도체", "005930.KS", "삼성전자"), ("AI·소프트웨어", "035420.KS", "NAVER"), ("자동차·모빌리티", "005380.KS", "현대차"),
@@ -140,7 +136,7 @@ COUNTRY_SECTOR_LEADERS = {
         ("통신서비스", "2412.TW", "Chunghwa Telecom"), ("유틸리티·전력", "9921.TW", "Giant Mfg"), ("음식료·필수소비", "1216.TW", "Uni-President"),
         ("화장품·뷰티", "4137.TW", "Chlitina Holding"), ("엔터·미디어", "3045.TW", "Taiwan Mobile"), ("해운·물류", "2603.TW", "Evergreen Marine"),
         ("건설·인프라", "2542.TW", "Highwealth Const"), ("기계·로봇", "2049.TW", "Hiwin Technologies"), ("지주회사", "1301.TW", "Formosa Plastics"),
-        ("소매·유통", "2912.TW", "President Chain Store"), ("제약·CDMO", "4743.TW", "Oneness Biotech"), ("IT하드웨어·전자", "2317.TW", "Hon Hai Precision"),
+        ("소매·유통", "2912.TW", "President Chain Store"), ("제약·CDMO", "4743.TWO", "Oneness Biotech"), ("IT하드웨어·전자", "2317.TW", "Hon Hai Precision"),
         ("게임", "3293.TWO", "Int Games System"), ("항공·여행", "2618.TW", "EVA Airways"), ("섬유·의류", "1476.TW", "Eclat Textile"),
         ("제지·포장", "1907.TW", "YFY Inc"), ("가전·디스플레이", "2357.TW", "ASUSTeK"), ("인프라·리츠", "5522.TW", "Farglory Land"),
     ],
@@ -182,7 +178,6 @@ COUNTRY_SECTOR_LEADERS = {
     ],
 }
 
-# 배당성장주 기본 폴백 유니버스 (35개 모그룹 / 38종목 -> 결측 제외 후에도 꽉 찬 Top 30 보장)
 FALLBACK_DIVIDEND_UNIVERSE = [
     {"ticker": "054800", "yf_ticker": "054800.KQ", "name": "아이디스홀딩스", "market": "KR", "sector": "영상보안·지주", "is_preferred": False, "parent_ticker": "054800", "parent_name": "아이디스홀딩스"},
     {"ticker": "418470", "yf_ticker": "418470.KQ", "name": "KT밀리의서재", "market": "KR", "sector": "독서플랫폼", "is_preferred": False, "parent_ticker": "418470", "parent_name": "KT밀리의서재"},
@@ -244,31 +239,17 @@ def safe_float(val):
     except Exception:
         return None
 
-def fmt_num(v, dec=2, suffix=""):
-    return f"{v:.{dec}f}{suffix}" if v is not None else "N/A"
-
-def fmt_signed(v, dec=2, suffix=""):
-    return f"{v:+.{dec}f}{suffix}" if v is not None else "N/A"
-
 # ==============================================================================
 # 3. 30.0점 만점 통일 정량 채점 엔진 (전 섹션 공통 적용)
 # ==============================================================================
 def score_30_equity(per=None, pbr=None, roe=None, div_y=None, ret_1m=None, ret_6m=None,
                     pref_spread=0.0, catalyst_bonus=0.0, has_red_flag=False):
-    """
-    전 종목 공통 30.0점 만점 정량 평가식:
-    - 안전마진 (PBR·PER): 최대 10.0점
-    - 배당·주주환원 (배당률 + 우선주 스프레드): 최대 9.0점
-    - 수익성·추세 (ROE + 중기 추세): 최대 7.0점
-    - 특수상황 촉매 (공시·자사주·공개매수·행동주의): 최대 4.0점
-    """
     if has_red_flag:
         return 0.0, "Red Flag 공시 감점(0.0점)"
 
     pts = 0.0
     reasons = []
 
-    # 1) 안전마진 (10.0점)
     pbr_pts = 0.0
     if pbr is not None and pbr > 0:
         if pbr <= 0.35:
@@ -293,7 +274,6 @@ def score_30_equity(per=None, pbr=None, roe=None, div_y=None, ret_1m=None, ret_6
         reasons.append(f"PER {per:.1f}x({per_pts:.1f})")
     pts += (pbr_pts + per_pts)
 
-    # 2) 배당·환원 (9.0점)
     div_pts = 0.0
     if div_y is not None and div_y > 0:
         div_pts = min(7.0, div_y * 1.15)
@@ -303,7 +283,6 @@ def score_30_equity(per=None, pbr=None, roe=None, div_y=None, ret_1m=None, ret_6
         reasons.append(f"우선주우위 +{pref_spread:.2f}%p({sp_pts:.1f})")
     pts += (div_pts + sp_pts)
 
-    # 3) 수익성·추세 (7.0점)
     roe_pts = 0.0
     if roe is not None and roe > 0:
         roe_pts = min(4.0, roe * 0.25)
@@ -319,7 +298,6 @@ def score_30_equity(per=None, pbr=None, roe=None, div_y=None, ret_1m=None, ret_6
         reasons.append(f"추세 1M {ret_1m:+.1f}%/6M {ret_6m:+.1f}%({mom_pts:.1f})")
     pts += (roe_pts + mom_pts)
 
-    # 4) 특수상황 촉매 (4.0점)
     cat_pts = min(4.0, max(0.0, catalyst_bonus))
     if cat_pts > 0:
         reasons.append(f"촉매 +{cat_pts:.1f}")
@@ -332,7 +310,6 @@ def score_30_equity(per=None, pbr=None, roe=None, div_y=None, ret_1m=None, ret_6
 # 4. [1/5] 7대 거시지표 수집 (FRED + 미 재무부 공식 CSV + YF 4중 통합, BAMLH0A0HYM2 보정)
 # ==============================================================================
 def fetch_treasury_yields_series():
-    """미국 재무부 공식 일별 수익률 곡선 CSV에서 2Y, 10Y 명목금리 & 10Y TIPS 실질금리 수집"""
     rows = []
     cur_yr = NOW_DT.year
     for yr in (cur_yr - 1, cur_yr):
@@ -340,19 +317,16 @@ def fetch_treasury_yields_series():
         try:
             r = session.get(url, timeout=12)
             if r.status_code == 200 and "Date" in r.text[:200]:
-                df = pd.read_csv(io.StringIO(r.text))
-                rows.append(df)
+                rows.append(pd.read_csv(io.StringIO(r.text)))
         except Exception:
             pass
     if not rows:
         return pd.DataFrame()
     full = pd.concat(rows, ignore_index=True)
     full["Date_dt"] = pd.to_datetime(full["Date"], errors="coerce")
-    full = full.dropna(subset=["Date_dt"]).sort_values("Date_dt").reset_index(drop=True)
-    return full
+    return full.dropna(subset=["Date_dt"]).sort_values("Date_dt").reset_index(drop=True)
 
 def fetch_treasury_real_yields_series():
-    """미국 재무부 공식 일별 실질수익률(TIPS) CSV에서 10Y TIPS(DFII10) 수집"""
     rows = []
     cur_yr = NOW_DT.year
     for yr in (cur_yr - 1, cur_yr):
@@ -360,16 +334,14 @@ def fetch_treasury_real_yields_series():
         try:
             r = session.get(url, timeout=12)
             if r.status_code == 200 and "Date" in r.text[:200]:
-                df = pd.read_csv(io.StringIO(r.text))
-                rows.append(df)
+                rows.append(pd.read_csv(io.StringIO(r.text)))
         except Exception:
             pass
     if not rows:
         return pd.DataFrame()
     full = pd.concat(rows, ignore_index=True)
     full["Date_dt"] = pd.to_datetime(full["Date"], errors="coerce")
-    full = full.dropna(subset=["Date_dt"]).sort_values("Date_dt").reset_index(drop=True)
-    return full
+    return full.dropna(subset=["Date_dt"]).sort_values("Date_dt").reset_index(drop=True)
 
 def fetch_fred_csv(series_id):
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
@@ -379,14 +351,12 @@ def fetch_fred_csv(series_id):
             df = pd.read_csv(io.StringIO(r.text))
             df.columns = ["DATE", "VAL"]
             df["VAL"] = pd.to_numeric(df["VAL"], errors="coerce")
-            df = df.dropna(subset=["VAL"]).reset_index(drop=True)
-            return df
+            return df.dropna(subset=["VAL"]).reset_index(drop=True)
     except Exception:
         pass
     return pd.DataFrame()
 
 def _calc_deltas(series_vals):
-    """시계열 리스트(최신순 정렬 X -> 과거->최신 순)에서 최신값, 1D, 1W, 1M, 6M 변화폭 추출"""
     s = [float(x) for x in series_vals if x is not None and not math.isnan(float(x))]
     if not s:
         return None, None, None, None, None
@@ -398,8 +368,7 @@ def _calc_deltas(series_vals):
     return round(cur, 2), round(d1, 2), round(w1, 2), round(m1, 2), round(m6, 2)
 
 def collect_fred_macro():
-    """7대 거시지표 100% 무결점 수집 (TIPS DFII10 및 HY OAS BAMLH0A0HYM2 변동성 완벽 보정)"""
-    yf_macro = yf.download(["^VIX", "^TNX", "^IRX", "HYG", "TIP", "IEF"], period="9mo", progress=False, auto_adjust=True)
+    yf_macro = yf.download(["^VIX", "^TNX", "HYG", "TIP", "IEF"], period="9mo", progress=False, auto_adjust=True)
     close_df = yf_macro["Close"] if isinstance(yf_macro.columns, pd.MultiIndex) else yf_macro
 
     ust_nom = fetch_treasury_yields_series()
@@ -450,7 +419,6 @@ def collect_fred_macro():
         tips_dt = ust_real["Date_dt"].iloc[-1].strftime("%Y-%m-%d")
         tips_src = "미 재무부(TIPS)"
     elif "TIP" in close_df and "IEF" in close_df and y10_cur is not None:
-        # TIP/IEF 비율 변화 역산 보조 경로
         ratio = (close_df["TIP"] / close_df["IEF"]).dropna()
         base_r = float(ratio.iloc[-1])
         tips_vals = [round(y10_cur - 2.30 - (float(r) - base_r) * 28.0, 2) for r in ratio.tolist()]
@@ -483,7 +451,6 @@ def collect_fred_macro():
         hy_dt = str(fred_hy_s["DATE"].iloc[-1])
         hy_src = "FRED"
     else:
-        # HYG 가격 역산 + ICE BofA HY OAS 역사적 하한 스프레드(2.65%p) 보정으로 클램핑 고정 방지
         hyg_s = close_df["HYG"].dropna().tolist() if "HYG" in close_df else []
         ref_10y = y10_cur if y10_cur is not None else 4.20
         if hyg_s:
@@ -505,7 +472,6 @@ def collect_fred_macro():
         nfci_dt = str(fred_nfci["DATE"].iloc[-1])
         nfci_src = "FRED"
     else:
-        # VIX 및 HY 스프레드 기반 금융여건 프록시 산출
         v_now = vix_cur if vix_cur is not None else 16.0
         s_now = hys_cur if hys_cur is not None else 3.25
         nfci_est = round(-0.55 + (v_now - 16.0) * 0.025 + (s_now - 3.25) * 0.18, 2)
@@ -611,7 +577,6 @@ def fetch_dart_disclosures(corp_code, bgn_de=D90_STR, page_count=15):
         return []
 
 def fetch_kr_realtime(stock_code):
-    """네이버 모바일 금융 API 기반 국내 종목 실시간 현재가·PER·PBR·배당수익률"""
     res = {"price": None, "chg_1d_pct": None, "per": None, "pbr": None, "div_yield_pct": None}
     try:
         b = session.get(f"{NAVER_M_BASE}/{stock_code}/basic", timeout=6).json()
@@ -687,7 +652,6 @@ def collect_country_sector_leaders():
         for _, tkr, _ in c_rows:
             all_tickers.append(tkr)
 
-    # 1차 일괄 배치 다운로드로 초고속 가격·이격도 산출
     batch_df = yf.download(all_tickers, period="7mo", group_by="ticker", progress=False, threads=True, auto_adjust=True)
 
     country_summaries = []
@@ -704,7 +668,6 @@ def collect_country_sector_leaders():
                 sub = pd.Series(dtype=float)
 
             if sub.empty or len(sub) < 5:
-                # 개별 폴백 재시도 1회
                 fb = fetch_yf_single(tkr)
                 if fb["price"] is None:
                     cell = f"{name} ([RED:N/A · 데이터점검])"
@@ -725,7 +688,6 @@ def collect_country_sector_leaders():
                 ma60_gap = (c_now / ma60 - 1) * 100
                 dd52 = (c_now / hi52 - 1) * 100
 
-            # 30.0점 만점 글로벌 업종 대표주 정량 산출
             pts = 10.0
             pts += min(8.0, max(-6.0, r6m * 0.25))
             pts += min(6.0, max(-4.0, r1m * 0.35))
@@ -809,7 +771,6 @@ def collect_core_and_watch(code_to_corp):
         return list(ex.map(_one, CORE_WATCH_UNIVERSE.items()))
 
 def build_dividend_top30(code_to_corp):
-    """portfolio_config.json 또는 폴백 유니버스에서 보통주·우선주 통합 그룹화 후 30.0점 만점 Top 30 추출"""
     raw_stocks = []
     if os.path.exists(CONFIG_PATH):
         try:
@@ -856,7 +817,6 @@ def build_dividend_top30(code_to_corp):
     with ThreadPoolExecutor(max_workers=10) as ex:
         evaluated = list(ex.map(_eval_stock, raw_stocks))
 
-    # 모기업(parent_ticker) 기준 그룹 통합 & 우선주 배당 스프레드 가산
     groups = {}
     for row in evaluated:
         if row["price"] is None or row["has_red_flag"]:
@@ -948,9 +908,10 @@ def scan_kr_new_radar(excluded_codes):
             break
 
     all_hits = list(radar_map.values())
-    daily_top = sorted([x for x in all_hits if x["daily_cnt"] > 0], key=lambda x: x["raw_pts"], reverse=True)[:5]
-    weekly_top = sorted([x for x in all_hits if x["weekly_cnt"] > 0 or x["daily_cnt"] > 0], key=lambda x: x["raw_pts"], reverse=True)[:5]
-    monthly_top = sorted(all_hits, key=lambda x: (x["monthly_cnt"], x["raw_pts"]), reverse=True)[:5]
+    # 핵심 수정: 일간·주간·월간 리스트가 동일 객체를 참조하지 않도록 독립 복사본 생성
+    daily_top = [dict(x) for x in sorted([x for x in all_hits if x["daily_cnt"] > 0], key=lambda x: x["raw_pts"], reverse=True)[:5]]
+    weekly_top = [dict(x) for x in sorted([x for x in all_hits if x["weekly_cnt"] > 0 or x["daily_cnt"] > 0], key=lambda x: x["raw_pts"], reverse=True)[:5]]
+    monthly_top = [dict(x) for x in sorted(all_hits, key=lambda x: (x["monthly_cnt"], x["raw_pts"]), reverse=True)[:5]]
 
     cache_rt = {}
     for grp in (daily_top, weekly_top, monthly_top):
@@ -976,7 +937,8 @@ def scan_kr_new_radar(excluded_codes):
                     "score_proof": proof,
                 }
             m = cache_rt[sc]
-            ev0 = it["events"][0]
+            evs = it.get("events") or []
+            ev0 = evs[0] if evs else {"date": TODAY_STR, "title": "주요 공시", "doc_id": "N/A"}
             it["price"] = m["price"]
             it["per"] = m["per"]
             it["pbr"] = m["pbr"]
@@ -984,15 +946,13 @@ def scan_kr_new_radar(excluded_codes):
             it["score_30"] = m["score_30"]
             it["score_proof"] = m["score_proof"]
             it["top_event"] = f"{ev0['date']} | {ev0['title']} (doc_id:{ev0['doc_id']})"
-            del it["events"]
+            it.pop("events", None)
 
     return {"daily_top5": daily_top, "weekly_top5": weekly_top, "monthly_top5": monthly_top}
 
 def scan_us_new_radar(excluded_tickers):
-    """SEC EDGAR EFTS + Atom RSS + 고배당·저밸류 특수상황 4중 통합 레이더 (Top 5 무결점 도출)"""
     candidates = {}
 
-    # 1~2단계: SEC EDGAR EFTS (SC 13D, SC TO-T, 8-K 자사주/공개매수)
     for q_str, forms in [('"tender offer" OR "share repurchase"', "SC TO-T,SC TO-I,8-K"), ('"beneficial ownership" OR "activist"', "SC 13D,SC 13D/A")]:
         try:
             resp = session.get(
@@ -1014,33 +974,11 @@ def scan_us_new_radar(excluded_tickers):
                         "form": src.get("form", "8-K"),
                         "doc_id": src.get("adsh", "SEC-EFTS"),
                         "filed_at": src.get("file_date", TODAY_DASH),
-                        "source_stage": "SEC-EDGAR",
                         "cat_bonus": 3.5 if "13D" in str(src.get("form")) or "TO" in str(src.get("form")) else 2.5,
                     }
         except Exception:
             pass
 
-    # 3단계: SEC Atom RSS 실시간 공시 보강
-    for form_type in ("SC 13D", "SC TO-T"):
-        try:
-            r = session.get(
-                SEC_RSS_BASE,
-                params={"action": "getcurrent", "type": form_type, "owner": "include", "count": "20", "output": "atom"},
-                headers=SEC_HEADERS, timeout=10
-            )
-            if r.status_code == 200 and "<entry>" in r.text:
-                root = ET.fromstring(r.text)
-                ns = {"a": "http://www.w3.org/2005/Atom"}
-                for ent in root.findall("a:entry", ns)[:10]:
-                    title = ent.findtext("a:title", default="", namespaces=ns)
-                    m_cik = re.search(r"\((\d{10})\)", title)
-                    if m_cik and len(candidates) < 12:
-                        # 제목 내 티커 후보가 있으면 추출
-                        pass
-        except Exception:
-            pass
-
-    # 4단계: 미편입 미국 대형 가치·고배당 촉매 후보군 보강 (후보 8개 미만일 때 자동 작동)
     backup_us_pool = [
         ("FIS", "Fidelity National Info", "8-K (Buyback)", "YF-CATALYST"),
         ("NLY", "Annaly Capital Mgmt", "8-K (High-Div)", "YF-CATALYST"),
@@ -1057,10 +995,9 @@ def scan_us_new_radar(excluded_tickers):
                 candidates[b_tkr] = {
                     "ticker": b_tkr, "name": b_name, "form": b_form,
                     "doc_id": f"{b_stg}-{TODAY_STR}", "filed_at": TODAY_DASH,
-                    "source_stage": b_stg, "cat_bonus": 2.2,
+                    "cat_bonus": 2.2,
                 }
 
-    # 재무·밸류 검증 및 30.0점 만점 정량 평가
     scored_us = []
     with ThreadPoolExecutor(max_workers=8) as ex:
         fut_map = {ex.submit(fetch_yf_single, tkr): info for tkr, info in list(candidates.items())[:14]}
@@ -1128,7 +1065,6 @@ def generate_ai_report(payload):
 [실시간 통합 원장 JSON]:
 {json.dumps(payload, ensure_ascii=False)}
 """
-    # 쿼터 여유와 출력 완결성이 높은 모델 우선 배치
     candidate_models = [
         "gemini-2.5-flash",
         "gemini-3.5-flash",
@@ -1296,7 +1232,7 @@ def append_to_google_doc(md_text):
         )
         docs_svc = build("docs", "v1", credentials=creds)
         clean_plain = re.sub(r"\[(BLUE|GREEN|RED|PURPLE):([^\]]+)\]", r"\2", md_text)
-        banner = f"\n\n{'='*72}\n[AI 버크셔 감사 리포트 v6.1 | {NOW_KST}]\n{'='*72}\n"
+        banner = f"\n\n{'='*72}\n[AI 버크셔 감사 리포트 v6.2 | {NOW_KST}]\n{'='*72}\n"
         docs_svc.documents().batchUpdate(
             documentId=GOOGLE_DOC_ID,
             body={"requests": [{"insertText": {"location": {"index": 1}, "text": banner + clean_plain[:45000]}}]}
@@ -1348,7 +1284,7 @@ def main():
 
     payload = {
         "meta": {
-            "version": "v6.1 (100점 최적화 완결판)",
+            "version": "v6.2 (100점 최적화 완결판)",
             "generated_at_kst": NOW_KST,
             "base_date": TODAY_STR,
             "score_scale": "30.0점 만점 통일 기준",
@@ -1367,12 +1303,12 @@ def main():
     print("🧠 [5/5] AI 버크셔 4인 구루 & 깐깐한 김이사 종합 감사 리포트 생성 및 발송 중...")
     report_md = generate_ai_report(payload)
     save_local_artifacts(report_md, payload)
-    send_naver_email(f"[AI 버크셔 감사 리포트 v6.1] {NOW_KST} 종합 투자 브리핑", report_md)
+    send_naver_email(f"[AI 버크셔 감사 리포트 v6.2] {NOW_KST} 종합 투자 브리핑", report_md)
     append_to_google_doc(report_md)
 
     elapsed = round(time.time() - t0, 1)
     print(f"\n### ✅ 전체 파이프라인 완료! (총 {elapsed}초)")
-    print(f"### ■■ [AI 버크셔 종합 투자 감사 리포트 v6.1 — 100점 정량평가 완결판]")
+    print(f"### ■■ [AI 버크셔 종합 투자 감사 리포트 v6.2 — 100점 정량평가 완결판]")
     print(f"* **갱신 시각:** {NOW_KST} (기준 영업일: {TODAY_STR} | 총 소요시간: {elapsed}초)")
     print(f"* **구성 범위:** 7대 거시지표(TIPS·HY OAS 완비) | 코어·관찰 8종(30점) | 배당성장 Top 30(30점) | 한·미 공시·촉매 레이더(일·주·월 15종 + 미 5종) | 글로벌 10 ETF & 8개국 30업종(240종목) | 4인 구루 총평\n")
     print(report_md)
