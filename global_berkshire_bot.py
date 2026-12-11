@@ -897,27 +897,54 @@ def scan_kr_new_radar(excluded_codes):
 
     return {"daily_top5": daily_top, "weekly_top5": weekly_top, "monthly_top5": monthly_top}
 
+def load_sec_cik_ticker_map():
+    """SEC 공식 전체 상장사 CIK -> (티커, 기업명) 매핑 로드"""
+    cik_map = {}
+    try:
+        resp = session.get("https://www.sec.gov/files/company_tickers.json", headers=SEC_HEADERS, timeout=15)
+        if resp.status_code == 200:
+            data = resp.json()
+            for item in data.values():
+                cik_str = str(item.get("cik_str", "")).zfill(10)
+                tkr = str(item.get("ticker", "")).strip().upper()
+                title = str(item.get("title", "")).strip()
+                if cik_str and tkr:
+                    cik_map[cik_str] = (tkr, title)
+    except Exception:
+        pass
+    return cik_map
+
 
 def scan_us_new_radar(excluded_tickers=None):
     """
-    1순위: SEC EDGAR 공식 실시간 Atom 피드 (SC 13D, SC 13G, 8-K)
-    2순위(0건 시 자동 발동): YF-CATALYST-SCAN (미국 우량 가치·자사주·배당 촉매 보완 스캔)
+    하드코딩 종목 0개 — 미국 전 상장사 대상 100% 동적 공시·촉매 레이더:
+    1) SEC 공식 실시간 Atom 피드 (SC 13D, SC TO-T, SC 13E-3, DEFC14A)
+    2) SEC 공식 일일 마스터 인덱스 (최근 14영업일 역추적 -> 주말/휴장일에도 실제 공시 확보)
+    3) GlobeNewswire 기업행동(자사주·특별배당·공개매수) 공식 RSS 동적 티커 추출
     """
     excluded_tickers = {t.upper() for t in (excluded_tickers or set())}
-    results = []
-    target_forms = ["SC 13D", "SC 13G", "8-K"]
+    cik_map = load_sec_cik_ticker_map()
+    radar_map = {}
 
-    for form_type in target_forms:
+    target_forms = {
+        "SC 13D":    ("행동주의·5% 이상 지분매집 공시", 10.0),
+        "SC 13D/A":  ("행동주의 지분변동·경영참여 공시", 9.0),
+        "SC TO-T":   ("제3자 공개매수(Tender Offer) 공시", 10.0),
+        "SC 13E-3":  ("상장폐지·지배구조 개편 특수공시", 9.5),
+        "DEFC14A":   ("주주총회 위임장 대결(Proxy Fight)", 9.0),
+    }
+
+    # [1단계] SEC 실시간 Atom 피드 조회
+    for form_type, (desc, base_pts) in target_forms.items():
         try:
             url = (
                 f"https://www.sec.gov/cgi-bin/browse-edgar"
                 f"?action=getcurrent&type={form_type.replace(' ', '%20')}"
-                f"&company=&dateb=&owner=include&start=0&count=25&output=atom"
+                f"&company=&dateb=&owner=include&start=0&count=30&output=atom"
             )
             resp = session.get(url, headers=SEC_HEADERS, timeout=12)
             if resp.status_code != 200:
                 continue
-
             root = ET.fromstring(resp.content)
             ns = {"atom": "http://www.w3.org/2005/Atom"}
             for entry in root.findall("atom:entry", ns):
@@ -925,82 +952,159 @@ def scan_us_new_radar(excluded_tickers=None):
                 updated = entry.findtext("atom:updated", default="", namespaces=ns)[:10]
                 link_el = entry.find("atom:link", ns)
                 href = link_el.attrib.get("href", "") if link_el is not None else ""
-                acc_num = href.split("/")[-1].replace("-index.htm", "") if href else "SEC-LIVE"
+                acc_num = href.split("/")[-1].replace("-index.htm", "") if href else "SEC-ATOM"
 
-                company_name = title.split(" - ", 1)[-1].split(" (")[0].strip() if " - " in title else title
-                if company_name.upper() in excluded_tickers:
+                cik_match = re.search(r"\((\d{10})\)", title)
+                cik_pad = cik_match.group(1) if cik_match else ""
+                tkr, mapped_name = cik_map.get(cik_pad, ("", ""))
+                if not tkr or tkr in excluded_tickers or "-" in tkr:
                     continue
-                results.append({
-                    "name": company_name,
-                    "ticker": "US-SEC",
-                    "form": form_type,
-                    "date": updated or TODAY_DASH,
-                    "doc_id": acc_num,
-                    "reason": f"SEC EDGAR {form_type} 실시간 중대 공시 포착 ({title[:45]})",
-                    "score": 10.0 if "13D" in form_type else 8.0,
+
+                comp_name = mapped_name or (title.split(" - ", 1)[-1].split(" (")[0].strip())
+                is_daily = (updated >= (NOW_DT - timedelta(days=2)).strftime("%Y-%m-%d"))
+                pts = base_pts * (1.5 if is_daily else 1.0)
+
+                ent = radar_map.setdefault(tkr, {
+                    "ticker": tkr, "name": f"{comp_name} ({tkr})",
+                    "form": form_type, "date": updated, "doc_id": acc_num,
+                    "is_daily": is_daily, "score": 0.0, "events": [],
                 })
-                if len(results) >= 15:
-                    break
+                ent["score"] += pts
+                ent["events"].append(f"{form_type} ({updated}, {acc_num})")
         except Exception:
             continue
 
-    if not results:
-        catalyst_pool = [
-            ("CVS",   "CVS Health Corp",      "Healthcare",             "안정적 헬스케어 인프라와 높은 자본 수익률의 결합"),
-            ("WFC",   "Wells Fargo & Co",     "Financial Services",     "구조적 효율성 개선과 적극적인 자사주 환원 정책 지속"),
-            ("DVN",   "Devon Energy Corp",    "Energy",                 "원유 생산 자산의 탁월한 현금 창출력과 합리적 자본 배분"),
-            ("CMCSA", "Comcast Corp",         "Communication Services", "광대역 통신 및 미디어 인프라의 독점력 대비 지나친 저평가"),
-            ("C",     "Citigroup Inc",        "Financial Services",     "글로벌 네트워크 재편과 자산 매각을 통한 밸류에이션 정상화 기대"),
-            ("BMY",   "Bristol-Myers Squibb", "Healthcare",             "고배당 및 특허 절벽 우려 과대 반영 가치주"),
-            ("PRU",   "Prudential Financial", "Financial Services",     "견조한 자본비율과 5%대 배당 안전마진"),
-        ]
-        for ticker, name, sector, checkpoint in catalyst_pool:
-            if ticker in excluded_tickers:
+    # [2단계] SEC 공식 일일 마스터 인덱스 (최근 14일 내 영업일 역순 스캔 — 휴장일 공백 원천 차단)
+    if len(radar_map) < 10:
+        for days_ago in range(0, 15):
+            dt_chk = NOW_DT - timedelta(days=days_ago)
+            if dt_chk.weekday() >= 5:  # 주말 건너뜀
                 continue
+            qtr = (dt_chk.month - 1) // 3 + 1
+            ymd = dt_chk.strftime("%Y%m%d")
+            y_dash = dt_chk.strftime("%Y-%m-%d")
+            idx_url = f"https://www.sec.gov/Archives/edgar/daily-index/{dt_chk.year}/QTR{qtr}/master.{ymd}.idx"
             try:
-                inf = yf.Ticker(ticker).info or {}
-                price = inf.get("currentPrice") or inf.get("regularMarketPrice")
-                per = inf.get("trailingPE")
-                pbr = inf.get("priceToBook")
-                roe = inf.get("returnOnEquity")
-                dy = inf.get("dividendYield")
-                mcap = inf.get("marketCap")
-                if not price:
+                r = session.get(idx_url, headers=SEC_HEADERS, timeout=12)
+                if r.status_code != 200:
                     continue
+                for line in r.text.splitlines():
+                    parts = line.split("|")
+                    if len(parts) < 5:
+                        continue
+                    cik_raw, comp, form, fdate, fname = parts[0].strip(), parts[1].strip(), parts[2].strip(), parts[3].strip(), parts[4].strip()
+                    if form not in target_forms:
+                        continue
+                    tkr, mapped_name = cik_map.get(cik_raw.zfill(10), ("", ""))
+                    if not tkr or tkr in excluded_tickers or "-" in tkr:
+                        continue
+                    acc_num = fname.split("/")[-1].replace(".txt", "")
+                    desc, base_pts = target_forms[form]
+                    is_daily = (days_ago <= 2)
+                    pts = base_pts * (1.4 if is_daily else (1.1 if days_ago <= 7 else 0.8))
 
-                score = 6.0
-                if per and per < 12:
-                    score += 1.0
-                if pbr and pbr < 1.5:
-                    score += 1.0
-
-                results.append({
-                    "name": f"{name} ({ticker})",
-                    "ticker": ticker,
-                    "sector": sector,
-                    "mcap_m": round(mcap / 1e6, 1) if mcap else 0,
-                    "price": round(price, 2),
-                    "per": round(per, 2) if per else "N/A",
-                    "pbr": round(pbr, 2) if pbr else "N/A",
-                    "roe": f"{round(roe * 100, 1)}%" if roe else "N/A",
-                    "dy": f"{round(dy * 100, 2)}%" if (dy and dy < 0.3) else (f"{round(dy, 2)}%" if dy else "N/A"),
-                    "form": "YF-CATALYST-SCAN",
-                    "date": TODAY_DASH,
-                    "doc_id": f"YF-{ticker}-{TODAY_STR}",
-                    "reason": f"자사주 매입 및 저평가 가치주 특수상황 보완스캔 (종합 {score:.1f}점)",
-                    "checkpoint": checkpoint,
-                    "score": score,
-                })
+                    ent = radar_map.setdefault(tkr, {
+                        "ticker": tkr, "name": f"{mapped_name or comp} ({tkr})",
+                        "form": form, "date": fdate or y_dash, "doc_id": acc_num,
+                        "is_daily": is_daily, "score": 0.0, "events": [],
+                    })
+                    ent["score"] += pts
+                    ent["events"].append(f"{form} ({fdate}, {acc_num})")
+                if len(radar_map) >= 15:
+                    break
             except Exception:
                 continue
 
-        results.sort(key=lambda x: x["score"], reverse=True)
+    # [3단계] GlobeNewswire 자사주 매입·특별배당·공개매수 공식 RSS에서 실시간 티커 추출
+    if len(radar_map) < 8:
+        rss_urls = [
+            "https://www.globenewswire.com/RssFeed/subjectcode/13-Mergers%20And%20Acquisitions/feedTitle/GlobeNewswire%20-%20Mergers%20And%20Acquisitions",
+            "https://www.globenewswire.com/RssFeed/subjectcode/14-Dividends/feedTitle/GlobeNewswire%20-%20Dividends",
+        ]
+        kw_pattern = re.compile(r"(repurchase|buyback|tender offer|special dividend|spin-off)", re.I)
+        tkr_pattern = re.compile(r"\((?:NYSE|NASDAQ|Nasdaq|NYSE American):\s*([A-Z]{1,5})\)")
+        for r_url in rss_urls:
+            try:
+                rr = session.get(r_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+                if rr.status_code != 200:
+                    continue
+                root = ET.fromstring(rr.content)
+                for item in root.findall(".//item")[:40]:
+                    title = item.findtext("title", default="")
+                    pub = item.findtext("pubDate", default="")[:16]
+                    if not kw_pattern.search(title):
+                        continue
+                    m = tkr_pattern.search(title)
+                    if not m:
+                        continue
+                    tkr = m.group(1).upper()
+                    if tkr in excluded_tickers:
+                        continue
+                    ent = radar_map.setdefault(tkr, {
+                        "ticker": tkr, "name": tkr,
+                        "form": "NEWS-CATALYST", "date": TODAY_DASH, "doc_id": f"GNW-{tkr}-{TODAY_STR}",
+                        "is_daily": True, "score": 0.0, "events": [],
+                    })
+                    ent["score"] += 7.5
+                    ent["events"].append(f"보도자료: {title[:55]} ({pub})")
+            except Exception:
+                continue
 
-    top5 = results[:5]
+    # 포착된 동적 후보군에 대해 yfinance 실시간 시세·밸류에이션 교차 검증 (시총 $300M 미만 초소형 잡주 필터링)
+    candidates = sorted(radar_map.values(), key=lambda x: x["score"], reverse=True)[:15]
+    verified = []
+    for cand in candidates:
+        tkr = cand["ticker"]
+        try:
+            inf = yf.Ticker(tkr).info or {}
+            price = inf.get("currentPrice") or inf.get("regularMarketPrice")
+            mcap = inf.get("marketCap") or 0
+            if not price or price < 3.0 or mcap < 300_000_000:
+                continue
+
+            per = inf.get("trailingPE")
+            pbr = inf.get("priceToBook")
+            roe = inf.get("returnOnEquity")
+            dy = inf.get("dividendYield")
+            sector = inf.get("sector") or "N/A"
+            short_name = inf.get("shortName") or cand["name"]
+
+            # 저PER·저PBR 가치주 가산점
+            val_bonus = 0.0
+            if per and 0 < per < 15:
+                val_bonus += 1.5
+            if pbr and 0 < pbr < 1.5:
+                val_bonus += 1.5
+
+            final_score = round(cand["score"] + val_bonus, 1)
+            verified.append({
+                "name": f"{short_name} ({tkr})",
+                "ticker": tkr,
+                "sector": sector,
+                "mcap_m": round(mcap / 1e6, 1),
+                "price": round(float(price), 2),
+                "per": round(float(per), 2) if per else "N/A",
+                "pbr": round(float(pbr), 2) if pbr else "N/A",
+                "roe": f"{round(float(roe) * 100, 1)}%" if roe else "N/A",
+                "dy": f"{round(float(dy) * 100, 2)}%" if (dy and dy < 0.3) else (f"{round(float(dy), 2)}%" if dy else "N/A"),
+                "form": cand["form"],
+                "date": cand["date"],
+                "doc_id": cand["doc_id"],
+                "reason": f"실시간 {cand['form']} 포착 ({'; '.join(cand['events'][:2])})",
+                "checkpoint": f"시총 ${round(mcap/1e9, 1)}B · 실시간 공시/촉매 이벤트 발생 검증 완료",
+                "score": final_score,
+            })
+            if len(verified) >= 5:
+                break
+        except Exception:
+            continue
+
+    verified.sort(key=lambda x: x["score"], reverse=True)
     return {
-        "scan_mode": "SEC_EDGAR_LIVE" if (top5 and top5[0].get("form") != "YF-CATALYST-SCAN") else "YF-CATALYST-SCAN",
-        "integrated_top5": top5,
+        "scan_mode": "SEC_EDGAR_DYNAMIC_MULTI_SOURCE",
+        "integrated_top5": verified[:5],
     }
+
 
 
 # ==============================================================================
@@ -1047,22 +1151,57 @@ def generate_ai_report(payload):
 [실시간 통합 원장 JSON]:
 {json.dumps(payload, ensure_ascii=False)}
 """
-    candidate_models = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"]
+candidate_models = [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-pro",
+        "gemini-3.0-flash",
+    ]
+    tried = set()
     last_err = None
-    for m_name in candidate_models:
-        try:
-            resp = client.models.generate_content(
-                model=m_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(temperature=0.15),
+
+    def _try_models(model_list):
+        nonlocal last_err
+        for m_name in model_list:
+            clean_name = m_name.replace("models/", "").strip()
+            if not clean_name or clean_name in tried:
+                continue
+            tried.add(clean_name)
+            try:
+                resp = client.models.generate_content(
+                    model=clean_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(temperature=0.15),
+                )
+                if resp and getattr(resp, "text", None):
+                    print(f"✅ AI 리포트 생성 완료 (사용 모델: {clean_name})")
+                    return resp.text
+            except Exception as e:
+                last_err = e
+                print(f"⚠️ 모델 {clean_name} 호출 재시도/폴백: {e}")
+                time.sleep(1.5)
+        return None
+
+    res_text = _try_models(candidate_models)
+    if res_text:
+        return res_text
+
+    # 계정에서 현재 지원되는 최신 Gemini 모델 자동 탐색 후 재시도
+    try:
+        discovered = [
+            m.name for m in client.models.list()
+            if "gemini" in getattr(m, "name", "").lower()
+            and "generateContent" in (
+                getattr(m, "supported_actions", None)
+                or getattr(m, "supported_generation_methods", None)
+                or []
             )
-            if resp and getattr(resp, "text", None):
-                print(f"✅ AI 리포트 생성 완료 (사용 모델: {m_name})")
-                return resp.text
-        except Exception as e:
-            last_err = e
-            print(f"⚠️ 모델 {m_name} 호출 재시도/폴백: {e}")
-            time.sleep(1.5)
+        ]
+        res_text = _try_models(discovered[:5])
+        if res_text:
+            return res_text
+    except Exception as e:
+        last_err = e
 
     raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
 
