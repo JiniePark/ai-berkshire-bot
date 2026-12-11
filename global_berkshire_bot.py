@@ -74,264 +74,197 @@ FRED_MACRO_SERIES = [
     {"id": "T10Y2Y",         "name": "미국 장단기 금리차 (10Y-2Y)",       "unit": "%p"},
     {"id": "DGS10",          "name": "미국 국채 10년물 명목금리",         "unit": "%"},
     {"id": "DFII10",         "name": "미국 10년물 실질금리 (TIPS)",      "unit": "%"},
-    {"id": "NFCI",           "name": "시카고 연준 국가금융상황지수",     "unit": "pt"},
+    {"id": "NFCI",           "name": "시카고연준 금융상황 / 채권변동성(MOVE)", "unit": "pt"},
 ]
 
-REGION_ETFS = [
-    {"region": "한국 (KR)",           "ticker": "EWY",  "name": "iShares MSCI South Korea"},
-    {"region": "미국 (US)",           "ticker": "SPY",  "name": "SPDR S&P 500"},
-    {"region": "일본 (JP)",           "ticker": "EWJ",  "name": "iShares MSCI Japan"},
-    {"region": "중국 본토 (CN)",      "ticker": "MCHI", "name": "iShares MSCI China"},
-    {"region": "대만 (TW)",           "ticker": "EWT",  "name": "iShares MSCI Taiwan"},
-    {"region": "홍콩 (HK)",           "ticker": "EWH",  "name": "iShares MSCI Hong Kong"},
-    {"region": "신흥-베트남 (VN)",    "ticker": "VNM",  "name": "VanEck Vietnam"},
-    {"region": "신흥-인도 (IN)",      "ticker": "INDA", "name": "iShares MSCI India"},
-    {"region": "신흥-남미 (LATAM)",   "ticker": "ILF",  "name": "iShares Latin America 40"},
-    {"region": "신흥-동남아 (ASEAN)", "ticker": "ASEA", "name": "Global X FTSE Southeast Asia"},
-]
 
-COUNTRY_SECTOR_LEADERS = {
-    "KR": [
-        ("반도체", "005930.KS", "삼성전자"), ("AI·소프트웨어", "035420.KS", "NAVER"), ("자동차·모빌리티", "005380.KS", "현대차"),
-        ("2차전지·배터리", "373220.KS", "LG에너지솔루션"), ("조선·해양", "329180.KS", "HD현대중공업"), ("방위산업", "012450.KS", "한화에어로스페이스"),
-        ("전력기기·원전", "267260.KS", "HD현대일렉트릭"), ("철강·비철금속", "005490.KS", "POSCO홀딩스"), ("화학·정유", "051910.KS", "LG화학"),
-        ("바이오·헬스케어", "207940.KS", "삼성바이오로직스"), ("은행·금융지주", "105560.KS", "KB금융"), ("증권·보험", "032830.KS", "삼성생명"),
-        ("통신서비스", "017670.KS", "SK텔레콤"), ("유틸리티·전력", "015760.KS", "한국전력"), ("음식료·필수소비", "097950.KS", "CJ제일제당"),
-        ("화장품·뷰티", "090430.KS", "아모레퍼시픽"), ("엔터·미디어", "352820.KS", "하이브"), ("해운·물류", "011200.KS", "HMM"),
-        ("건설·인프라", "000720.KS", "현대건설"), ("기계·로봇", "277810.KQ", "레인보우로보틱스"), ("지주회사", "003550.KS", "LG"),
-        ("소매·유통", "139480.KS", "이마트"), ("제약·CDMO", "068270.KS", "셀트리온"), ("IT하드웨어·전자", "009150.KS", "삼성전기"),
-        ("게임", "259960.KS", "크래프톤"), ("항공·여행", "003490.KS", "대한항공"), ("섬유의류", "383220.KS", "F&F"),
-        ("제지·포장", "016590.KS", "신대양제지"), ("가전·디스플레이", "066570.KS", "LG전자"), ("인프라·리츠", "088980.KS", "맥쿼리인프라"),
-    ],
-    "US": [
-        ("반도체", "NVDA", "NVIDIA"), ("AI·소프트웨어", "MSFT", "Microsoft"), ("자동차·모빌리티", "TSLA", "Tesla"),
-        ("2차전지·배터리", "ALB", "Albemarle"), ("조선·해양", "HII", "Huntington Ingalls"), ("방위산업", "RTX", "RTX Corp"),
-        ("전력기기·원전", "GEV", "GE Vernova"), ("철강·비철금속", "FCX", "Freeport-McMoRan"), ("화학·정유", "XOM", "Exxon Mobil"),
-        ("바이오·헬스케어", "LLY", "Eli Lilly"), ("은행·금융지주", "JPM", "JPMorgan Chase"), ("증권·보험", "BRK-B", "Berkshire Hathaway"),
-        ("통신서비스", "TMUS", "T-Mobile US"), ("유틸리티·전력", "NEE", "NextEra Energy"), ("음식료·필수소비", "PG", "Procter & Gamble"),
-        ("화장품·뷰티", "EL", "Estee Lauder"), ("엔터·미디어", "NFLX", "Netflix"), ("해운·물류", "UPS", "UPS"),
-        ("건설·인프라", "URI", "United Rentals"), ("기계·로봇", "CAT", "Caterpillar"), ("지주회사", "HON", "Honeywell"),
-        ("소매·유통", "WMT", "Walmart"), ("제약·CDMO", "JNJ", "Johnson & Johnson"), ("IT하드웨어·전자", "AAPL", "Apple"),
-        ("게임", "EA", "Electronic Arts"), ("항공·여행", "DAL", "Delta Air Lines"), ("섬유의류", "NKE", "Nike"),
-        ("제지·포장", "IP", "International Paper"), ("가전·디스플레이", "AMZN", "Amazon"), ("인프라·리츠", "PLD", "Prologis"),
-    ],
-    "CN": [
-        ("반도체", "688981.SS", "SMIC"), ("AI·소프트웨어", "002230.SZ", "iFlytek"), ("자동차·모빌리티", "002594.SZ", "BYD"),
-        ("2차전지·배터리", "300750.SZ", "CATL"), ("조선·해양", "600150.SS", "China CSSC"), ("방위산업", "600760.SS", "AVIC Shenyang"),
-        ("전력기기·원전", "601985.SS", "China Nat Nuclear"), ("철강·비철금속", "601899.SS", "Zijin Mining"), ("화학·정유", "600938.SS", "CNOOC"),
-        ("바이오·헬스케어", "603259.SS", "WuXi AppTec"), ("은행·금융지주", "601398.SS", "ICBC"), ("증권·보험", "601318.SS", "Ping An Ins"),
-        ("통신서비스", "600941.SS", "China Mobile"), ("유틸리티·전력", "600900.SS", "China Yangtze Power"), ("음식료·필수소비", "600519.SS", "Kweichow Moutai"),
-        ("화장품·뷰티", "603605.SS", "Proya Cosmetics"), ("엔터·미디어", "300413.SZ", "Mango Excellent"), ("해운·물류", "601919.SS", "COSCO Shipping"),
-        ("건설·인프라", "601668.SS", "China State Const"), ("기계·로봇", "300124.SZ", "Shenzhen Inovance"), ("지주회사", "600690.SS", "Haier Smart Home"),
-        ("소매·유통", "601888.SS", "China Duty Free"), ("제약·CDMO", "600276.SS", "Jiangsu Hengrui"), ("IT하드웨어·전자", "002475.SZ", "Luxshare Precision"),
-        ("게임", "002602.SZ", "Century Huatong"), ("항공·여행", "601111.SS", "Air China"), ("섬유의류", "603877.SS", "Peacebird"),
-        ("제지·포장", "002078.SZ", "Shandong Sun Paper"), ("가전·디스플레이", "000333.SZ", "Midea Group"), ("인프라·리츠", "600048.SS", "Poly Developments"),
-    ],
-    "JP": [
-        ("반도체", "8035.T", "Tokyo Electron"), ("AI·소프트웨어", "9984.T", "SoftBank Group"), ("자동차·모빌리티", "7203.T", "Toyota Motor"),
-        ("2차전지·배터리", "6752.T", "Panasonic"), ("조선·해양", "7011.T", "Mitsubishi Heavy"), ("방위산업", "7012.T", "Kawasaki Heavy"),
-        ("전력기기·원전", "6501.T", "Hitachi"), ("철강·비철금속", "5401.T", "Nippon Steel"), ("화학·정유", "4063.T", "Shin-Etsu Chem"),
-        ("바이오·헬스케어", "4568.T", "Daiichi Sankyo"), ("은행·금융지주", "8306.T", "Mitsubishi UFJ"), ("증권·보험", "8766.T", "Tokio Marine"),
-        ("통신서비스", "9432.T", "NTT"), ("유틸리티·전력", "9501.T", "TEPCO"), ("음식료·필수소비", "2914.T", "Japan Tobacco"),
-        ("화장품·뷰티", "4911.T", "Shiseido"), ("엔터·미디어", "6758.T", "Sony Group"), ("해운·물류", "9101.T", "Nippon Yusen"),
-        ("건설·인프라", "1801.T", "Taisei Corp"), ("기계·로봇", "6861.T", "Keyence"), ("지주회사", "8058.T", "Mitsubishi Corp"),
-        ("소매·유통", "9983.T", "Fast Retailing"), ("제약·CDMO", "4502.T", "Takeda Pharma"), ("IT하드웨어·전자", "6981.T", "Murata Mfg"),
-        ("게임", "7974.T", "Nintendo"), ("항공·여행", "9202.T", "ANA Holdings"), ("섬유의류", "3402.T", "Toray Industries"),
-        ("제지·포장", "3861.T", "Oji Holdings"), ("가전·디스플레이", "6503.T", "Mitsubishi Elec"), ("인프라·리츠", "8801.T", "Mitsui Fudosan"),
-    ],
-    "TW": [
-        ("반도체", "2330.TW", "TSMC"), ("AI·소프트웨어", "2382.TW", "Quanta Computer"), ("자동차·모빌리티", "2207.TW", "Hotai Motor"),
-        ("2차전지·배터리", "2308.TW", "Delta Electronics"), ("조선·해양", "2208.TW", "CSBC Corp"), ("방위산업", "2634.TW", "Aerospace Ind"),
-        ("전력기기·원전", "1519.TW", "Fortune Electric"), ("철강·비철금속", "2002.TW", "China Steel"), ("화학·정유", "6505.TW", "Formosa Petro"),
-        ("바이오·헬스케어", "6446.TW", "PharmaEssentia"), ("은행·금융지주", "2881.TW", "Fubon Financial"), ("증권·보험", "2882.TW", "Cathay Financial"),
-        ("통신서비스", "2412.TW", "Chunghwa Telecom"), ("유틸리티·전력", "9921.TW", "Giant Mfg"), ("음식료·필수소비", "1216.TW", "Uni-President"),
-        ("화장품·뷰티", "4137.TW", "Chlitina Holding"), ("엔터·미디어", "3045.TW", "Taiwan Mobile"), ("해운·물류", "2603.TW", "Evergreen Marine"),
-        ("건설·인프라", "2542.TW", "Highwealth Const"), ("기계·로봇", "2049.TW", "Hiwin Tech"), ("지주회사", "1301.TW", "Formosa Plastics"),
-        ("소매·유통", "2912.TW", "President Chain"), ("제약·CDMO", "4743.TW", "Oneness Biotech"), ("IT하드웨어·전자", "2317.TW", "Hon Hai"),
-        ("게임", "3293.TWO", "Int Games"), ("항공·여행", "2618.TW", "EVA Airways"), ("섬유의류", "1476.TW", "Eclat Textile"),
-        ("제지·포장", "1907.TW", "YFY Inc"), ("가전·디스플레이", "2357.TW", "ASUSTeK"), ("인프라·리츠", "5522.TW", "Farglory Land"),
-    ],
-    "HK": [
-        ("반도체", "0981.HK", "SMIC (HK)"), ("AI·소프트웨어", "0700.HK", "Tencent"), ("자동차·모빌리티", "1211.HK", "BYD Co"),
-        ("2차전지·배터리", "1772.HK", "Ganfeng Lithium"), ("조선·해양", "0316.HK", "OOIL"), ("방위산업", "2357.HK", "AviChina"),
-        ("전력기기·원전", "1816.HK", "CGN Power"), ("철강·비철금속", "1378.HK", "China Hongqiao"), ("화학·정유", "0883.HK", "CNOOC"),
-        ("바이오·헬스케어", "1177.HK", "Sino Biopharm"), ("은행·금융지주", "0005.HK", "HSBC Holdings"), ("증권·보험", "1299.HK", "AIA Group"),
-        ("통신서비스", "0941.HK", "China Mobile"), ("유틸리티·전력", "0002.HK", "CLP Holdings"), ("음식료·필수소비", "0291.HK", "CR Beer"),
-        ("화장품·뷰티", "1164.HK", "CGN Mining"), ("엔터·미디어", "1024.HK", "Kuaishou"), ("해운·물류", "1919.HK", "COSCO Shipping"),
-        ("건설·인프라", "0688.HK", "China Overseas Land"), ("기계·로봇", "0669.HK", "Techtronic Ind"), ("지주회사", "0001.HK", "CK Hutchison"),
-        ("소매·유통", "9988.HK", "Alibaba"), ("제약·CDMO", "2269.HK", "WuXi Biologics"), ("IT하드웨어·전자", "1810.HK", "Xiaomi Corp"),
-        ("게임", "9999.HK", "NetEase"), ("항공·여행", "0293.HK", "Cathay Pacific"), ("섬유의류", "2313.HK", "Shenzhou Int"),
-        ("제지·포장", "2689.HK", "Nine Dragons Paper"), ("가전·디스플레이", "0992.HK", "Lenovo Group"), ("인프라·리츠", "0823.HK", "Link REIT"),
-    ],
-    "VN": [
-        ("반도체", "FPT.VN", "FPT Corp"), ("AI·소프트웨어", "CMG.VN", "CMC Corp"), ("자동차·모빌리티", "VFS", "VinFast Auto"),
-        ("2차전지·배터리", "GEX.VN", "GELEX Group"), ("조선·해양", "PVS.VN", "PetroVietnam Tech"), ("방위산업", "VEA.VN", "VEAM Corp"),
-        ("전력기기·원전", "PC1.VN", "PC1 Group"), ("철강·비철금속", "HPG.VN", "Hoa Phat Group"), ("화학·정유", "GAS.VN", "PV Gas"),
-        ("바이오·헬스케어", "DHG.VN", "DHG Pharma"), ("은행·금융지주", "VCB.VN", "Vietcombank"), ("증권·보험", "SSI.VN", "SSI Securities"),
-        ("통신서비스", "VGI.VN", "Viettel Global"), ("유틸리티·전력", "POW.VN", "PV Power"), ("음식료·필수소비", "VNM.VN", "Vinamilk"),
-        ("화장품·뷰티", "PNJ.VN", "Phu Nhuan Jewelry"), ("엔터·미디어", "YEG.VN", "Yeah1 Group"), ("해운·물류", "GMD.VN", "Gemadept"),
-        ("건설·인프라", "VCG.VN", "Vinaconex"), ("기계·로봇", "REE.VN", "REE Corp"), ("지주회사", "VIC.VN", "Vingroup"),
-        ("소매·유통", "MWG.VN", "Mobile World"), ("제약·CDMO", "IMP.VN", "Imexpharm"), ("IT하드웨어·전자", "DGW.VN", "Digiworld"),
-        ("게임", "VNZ.VN", "VNG Corp"), ("항공·여행", "HVN.VN", "Vietnam Airlines"), ("섬유의류", "TCM.VN", "Thanh Cong Textile"),
-        ("제지·포장", "DHC.VN", "Dong Hai Ben Tre"), ("가전·디스플레이", "RAL.VN", "Rang Dong"), ("인프라·리츠", "VHM.VN", "Vinhomes"),
-    ],
-    "IN": [
-        ("반도체", "TATAELXSI.NS", "Tata Elxsi"), ("AI·소프트웨어", "TCS.NS", "Tata Consultancy"), ("자동차·모빌리티", "M&M.NS", "Mahindra & Mahindra"),
-        ("2차전지·배터리", "EXIDEIND.NS", "Exide Industries"), ("조선·해양", "COCHINSHIP.NS", "Cochin Shipyard"), ("방위산업", "HAL.NS", "HAL"),
-        ("전력기기·원전", "SIEMENS.NS", "Siemens India"), ("철강·비철금속", "TATASTEEL.NS", "Tata Steel"), ("화학·정유", "RELIANCE.NS", "Reliance Industries"),
-        ("바이오·헬스케어", "DIVISLAB.NS", "Divi's Lab"), ("은행·금융지주", "HDFCBANK.NS", "HDFC Bank"), ("증권·보험", "SBILIFE.NS", "SBI Life"),
-        ("통신서비스", "BHARTIARTL.NS", "Bharti Airtel"), ("유틸리티·전력", "NTPC.NS", "NTPC Ltd"), ("음식료·필수소비", "HINDUNILVR.NS", "Hindustan Unilever"),
-        ("화장품·뷰티", "DABUR.NS", "Dabur India"), ("엔터·미디어", "ZEEL.NS", "Zee Entertainment"), ("해운·물류", "ADANIPORTS.NS", "Adani Ports"),
-        ("건설·인프라", "LT.NS", "Larsen & Toubro"), ("기계·로봇", "ABB.NS", "ABB India"), ("지주회사", "BAJAJFINSV.NS", "Bajaj Finserv"),
-        ("소매·유통", "DMART.NS", "Avenue Supermarts"), ("제약·CDMO", "SUNPHARMA.NS", "Sun Pharma"), ("IT하드웨어·전자", "DIXON.NS", "Dixon Tech"),
-        ("게임", "NAZARA.NS", "Nazara Tech"), ("항공·여행", "INDIGO.NS", "InterGlobe Aviation"), ("섬유의류", "PAGEIND.NS", "Page Industries"),
-        ("제지·포장", "JKPAPER.NS", "JK Paper"), ("가전·디스플레이", "HAVELLS.NS", "Havells India"), ("인프라·리츠", "DLF.NS", "DLF Ltd"),
-    ],
-}
-
-POSITIVE_TRIGGERS = ("배당", "공개매수", "소각", "자기주식", "기업가치제고", "대량보유", "최대주주변경", "단일판매")
-RED_FLAG_WORDS    = ("유상증자", "전환사채", "신주인수권부사채", "교환사채", "감자", "상장폐지", "관리종목", "회생", "파산", "처분결과")
-
-
-# ==============================================================================
-# 3. 공통 유틸리티 & 워치리스트 로더
-# ==============================================================================
-def safe_round(val, digits=2):
+def _fetch_fred_csv_series(series_id):
+    """FRED 공식 CSV 시도 (차단 시 빈 리스트 반환)"""
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "text/csv,text/plain,*/*",
+        "Referer": f"https://fred.stlouisfed.org/series/{series_id}",
+    }
+    pts = []
     try:
-        if val is None:
-            return None
-        f = float(val)
-        if math.isnan(f) or math.isinf(f):
-            return None
-        return round(f, digits)
+        resp = session.get(url, headers=headers, timeout=10)
+        if resp.status_code == 200 and "DATE" in resp.text[:40].upper():
+            reader = csv.reader(io.StringIO(resp.text))
+            next(reader, None)
+            for row in reader:
+                if len(row) >= 2 and row[1].strip() not in ("", "."):
+                    try:
+                        dt = datetime.strptime(row[0].strip(), "%Y-%m-%d")
+                        pts.append((dt, float(row[1].strip())))
+                    except ValueError:
+                        continue
     except Exception:
-        return None
+        pass
+    return sorted(pts, key=lambda x: x[0])
 
 
-def parse_num(raw):
-    try:
-        if raw is None:
-            return None
-        s = re.sub(r"[^0-9.-]", "", str(raw))
-        return float(s) if s not in ("", "-", ".") else None
-    except Exception:
-        return None
-
-
-def load_dividend_watchlist(filepath="dividend_growth_watchlist.json"):
-    if os.path.exists(filepath):
-        with open(filepath, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict) and "watchlist" in data:
-            return data["watchlist"]
-        if isinstance(data, list):
-            return data
-
-    # 내장 기본 배당성장 유니버스 (보통주·우선주 매핑 포함)
-    return [
-        {"ticker": "095570", "name": "AJ네트웍스", "market": "KR", "sector": "렌탈", "parent_ticker": "095570", "parent_name": "AJ네트웍스", "is_preferred": False},
-        {"ticker": "054040", "name": "한국컴퓨터", "market": "KR", "sector": "전자", "parent_ticker": "054040", "parent_name": "한국컴퓨터", "is_preferred": False},
-        {"ticker": "072870", "name": "메가스터디", "market": "KR", "sector": "교육", "parent_ticker": "072870", "parent_name": "메가스터디", "is_preferred": False},
-        {"ticker": "049520", "name": "유아이엘", "market": "KR", "sector": "전자부품", "parent_ticker": "049520", "parent_name": "유아이엘", "is_preferred": False},
-        {"ticker": "009180", "name": "한솔로지스틱스", "market": "KR", "sector": "물류", "parent_ticker": "009180", "parent_name": "한솔로지스틱스", "is_preferred": False},
-        {"ticker": "461300", "name": "아이스크림미디어", "market": "KR", "sector": "교육", "parent_ticker": "461300", "parent_name": "아이스크림미디어", "is_preferred": False},
-        {"ticker": "008370", "name": "원풍", "market": "KR", "sector": "화학원단", "parent_ticker": "008370", "parent_name": "원풍", "is_preferred": False},
-        {"ticker": "000480", "name": "CR홀딩스", "market": "KR", "sector": "지주·철강", "parent_ticker": "000480", "parent_name": "CR홀딩스", "is_preferred": False},
-        {"ticker": "0883.HK", "name": "CNOOC", "market": "HK", "sector": "에너지", "parent_ticker": "0883.HK", "parent_name": "CNOOC", "is_preferred": False},
-        {"ticker": "001540", "name": "안국약품", "market": "KR", "sector": "제약", "parent_ticker": "001540", "parent_name": "안국약품", "is_preferred": False},
-        {"ticker": "005830", "name": "DB손해보험", "market": "KR", "sector": "보험", "parent_ticker": "005830", "parent_name": "DB손해보험", "is_preferred": False},
-        {"ticker": "192400", "name": "쿠쿠홀딩스", "market": "KR", "sector": "지주·가전", "parent_ticker": "192400", "parent_name": "쿠쿠홀딩스", "is_preferred": False},
-        {"ticker": "120110", "name": "코오롱인더", "market": "KR", "sector": "화학", "parent_ticker": "120110", "parent_name": "코오롱인더", "is_preferred": False},
-        {"ticker": "120115", "name": "코오롱인더우", "market": "KR", "sector": "화학", "parent_ticker": "120110", "parent_name": "코오롱인더", "is_preferred": True},
-        {"ticker": "1919.HK", "name": "COSCO Shipping", "market": "HK", "sector": "해운", "parent_ticker": "1919.HK", "parent_name": "COSCO Shipping", "is_preferred": False},
-        {"ticker": "306200", "name": "세아제강", "market": "KR", "sector": "철강", "parent_ticker": "306200", "parent_name": "세아제강", "is_preferred": False},
-        {"ticker": "005380", "name": "현대차", "market": "KR", "sector": "자동차", "parent_ticker": "005380", "parent_name": "현대차", "is_preferred": False},
-        {"ticker": "005385", "name": "현대차우", "market": "KR", "sector": "자동차", "parent_ticker": "005380", "parent_name": "현대차", "is_preferred": True},
-        {"ticker": "0941.HK", "name": "China Mobile", "market": "HK", "sector": "통신", "parent_ticker": "0941.HK", "parent_name": "China Mobile", "is_preferred": False},
-        {"ticker": "BMY", "name": "Bristol-Myers Squibb", "market": "US", "sector": "제약", "parent_ticker": "BMY", "parent_name": "Bristol-Myers Squibb", "is_preferred": False},
-        {"ticker": "030200", "name": "KT", "market": "KR", "sector": "통신", "parent_ticker": "030200", "parent_name": "KT", "is_preferred": False},
-        {"ticker": "PEP", "name": "PepsiCo", "market": "US", "sector": "음료·스낵", "parent_ticker": "PEP", "parent_name": "PepsiCo", "is_preferred": False},
-        {"ticker": "316140", "name": "우리금융지주", "market": "KR", "sector": "금융지주", "parent_ticker": "316140", "parent_name": "우리금융지주", "is_preferred": False},
-        {"ticker": "001680", "name": "대상", "market": "KR", "sector": "음식료", "parent_ticker": "001680", "parent_name": "대상", "is_preferred": False},
-        {"ticker": "001685", "name": "대상우", "market": "KR", "sector": "음식료", "parent_ticker": "001680", "parent_name": "대상", "is_preferred": True},
-        {"ticker": "086790", "name": "하나금융지주", "market": "KR", "sector": "금융지주", "parent_ticker": "086790", "parent_name": "하나금융지주", "is_preferred": False},
-        {"ticker": "088980", "name": "맥쿼리인프라", "market": "KR", "sector": "인프라", "parent_ticker": "088980", "parent_name": "맥쿼리인프라", "is_preferred": False},
-        {"ticker": "017670", "name": "SK텔레콤", "market": "KR", "sector": "통신", "parent_ticker": "017670", "parent_name": "SK텔레콤", "is_preferred": False},
-        {"ticker": "PRU", "name": "Prudential Financial", "market": "US", "sector": "금융·보험", "parent_ticker": "PRU", "parent_name": "Prudential Financial", "is_preferred": False},
-        {"ticker": "105560", "name": "KB금융", "market": "KR", "sector": "금융지주", "parent_ticker": "105560", "parent_name": "KB금융", "is_preferred": False},
-        {"ticker": "MO", "name": "Altria", "market": "US", "sector": "필수소비", "parent_ticker": "MO", "parent_name": "Altria", "is_preferred": False},
-        {"ticker": "PG", "name": "Procter & Gamble", "market": "US", "sector": "생활용품", "parent_ticker": "PG", "parent_name": "Procter & Gamble", "is_preferred": False},
-        {"ticker": "KO", "name": "Coca-Cola", "market": "US", "sector": "음료", "parent_ticker": "KO", "parent_name": "Coca-Cola", "is_preferred": False},
-    ]
-
-
-# ==============================================================================
-# 4. 실시간 데이터 수집 모듈 (FRED 매크로 + 한국 DART/네이버 + 글로벌 yfinance)
-# ==============================================================================
-def collect_fred_macro():
-    """https://fred.stlouisfed.org/ 공식 CSV 피드에서 7대 기관 거시지표 수집 (1D/1W/1M/6M)"""
-    def _fetch_one(meta):
-        sid = meta["id"]
-        url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}"
-        points = []
+def _fetch_treasury_curve_series(real_yield=False):
+    """미국 재무부(home.treasury.gov) 공식 일별 명목/실질 수익률 곡선 CSV 수집"""
+    curve_type = "daily_treasury_real_yield_curve" if real_yield else "daily_treasury_yield_curve"
+    years = sorted({NOW_DT.year - 1, NOW_DT.year})
+    rows_out = []
+    for yr in years:
+        url = (
+            f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+            f"daily-treasury-rates.csv/all/{yr}?type={curve_type}&field_tdr_date_value={yr}&page&_format=csv"
+        )
         try:
             resp = session.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
-            if resp.status_code == 200 and "DATE" in resp.text[:40].upper():
-                reader = csv.reader(io.StringIO(resp.text))
-                next(reader, None)
-                for row in reader:
-                    if len(row) >= 2 and row[1].strip() not in ("", "."):
-                        try:
-                            dt = datetime.strptime(row[0].strip(), "%Y-%m-%d")
-                            val = float(row[1].strip())
-                            points.append((dt, val))
-                        except ValueError:
-                            continue
+            if resp.status_code != 200 or "Date" not in resp.text[:60]:
+                continue
+            reader = csv.DictReader(io.StringIO(resp.text))
+            for r in reader:
+                d_str = (r.get("Date") or "").strip()
+                if not d_str:
+                    continue
+                try:
+                    dt = datetime.strptime(d_str, "%m/%d/%Y")
+                except ValueError:
+                    continue
+                if real_yield:
+                    y10 = parse_num(r.get("10 YR") or r.get("10 Yr"))
+                    if y10 is not None:
+                        rows_out.append((dt, {"real10": y10}))
+                else:
+                    y10 = parse_num(r.get("10 Yr"))
+                    y2 = parse_num(r.get("2 Yr"))
+                    if y10 is not None:
+                        rows_out.append((dt, {"y10": y10, "y2": y2}))
         except Exception:
-            pass
+            continue
+    return sorted(rows_out, key=lambda x: x[0])
 
-        # VIX는 yfinance ^VIX 실시간 종가로 최신값 보완 (FRED 1영업일 시차 해결)
-        if sid == "VIXCLS":
-            try:
-                vhist = yf.Ticker("^VIX").history(period="7mo", auto_adjust=True)
-                if vhist is not None and not vhist.empty and "Close" in vhist:
-                    vcloses = vhist["Close"].dropna()
-                    if len(vcloses) > 0:
-                        points = [(idx.to_pydatetime().replace(tzinfo=None), float(v)) for idx, v in vcloses.items()]
-            except Exception:
-                pass
 
-        if not points:
-            return {
-                "id": sid, "name": meta["name"], "unit": meta["unit"],
+def _fetch_yf_close_series(ticker):
+    """Yahoo Finance 일별 종가 시계열 [(datetime, float), ...] 반환"""
+    pts = []
+    try:
+        hist = yf.Ticker(ticker).history(period="8mo", auto_adjust=True)
+        if hist is not None and not hist.empty and "Close" in hist:
+            for idx, val in hist["Close"].dropna().items():
+                pts.append((idx.to_pydatetime().replace(tzinfo=None), float(val)))
+    except Exception:
+        pass
+    return sorted(pts, key=lambda x: x[0])
+
+
+def _calc_series_changes(points):
+    """시계열 [(dt, val)]에서 최신값과 1D/1W/1M/6M 변화량 계산"""
+    if not points:
+        return "N/A", None, None, None, None, None
+    points = sorted(points, key=lambda x: x[0])
+    latest_dt, latest_val = points[-1]
+
+    def _past(days_back):
+        if days_back == 1:
+            return points[-2][1] if len(points) >= 2 else None
+        target_dt = latest_dt - timedelta(days=days_back)
+        cand = [v for d, v in points if d <= target_dt]
+        return cand[-1] if cand else (points[0][1] if len(points) > 1 else None)
+
+    def _diff(pv):
+        return round(latest_val - pv, 2) if pv is not None else None
+
+    return (
+        latest_dt.strftime("%Y-%m-%d"),
+        round(latest_val, 2),
+        _diff(_past(1)),
+        _diff(_past(7)),
+        _diff(_past(30)),
+        _diff(_past(180)),
+    )
+
+
+def collect_fred_macro():
+    """FRED + 미국 재무부 공식 CSV + Yahoo Finance 크레딧·금리·변동성 3중 통합 수집기"""
+    # 1. 공통 비-FRED 벤치마크 시계열 선행 확보
+    tnx_pts = _fetch_yf_close_series("^TNX")       # 미국 10년물 명목금리 (%)
+    vix_pts = _fetch_yf_close_series("^VIX")       # CBOE VIX 지수
+    move_pts = _fetch_yf_close_series("^MOVE")     # ICE BofA 채권 변동성 지수
+    hyg_pts = _fetch_yf_close_series("HYG")        # 하이일드 채권 ETF 가격
+    ust_nom = _fetch_treasury_curve_series(real_yield=False)
+    ust_real = _fetch_treasury_curve_series(real_yield=True)
+
+    # 2. HYG 기반 하이일드 실효수익률 & 스프레드 대체 시계열 구축 (수정듀레이션 ~3.1년 역산)
+    hy_yield_pts = []
+    hy_spread_pts = []
+    try:
+        hyg_inf = yf.Ticker("HYG").info or {}
+        hyg_now_p = hyg_pts[-1][1] if hyg_pts else None
+        div_rate = hyg_inf.get("dividendRate")
+        raw_y = hyg_inf.get("yield") or hyg_inf.get("trailingAnnualDividendYield")
+        if hyg_now_p and div_rate:
+            cur_hy_y = (float(div_rate) / float(hyg_now_p)) * 100.0
+        elif raw_y:
+            cur_hy_y = float(raw_y) * 100.0 if float(raw_y) < 0.3 else float(raw_y)
+        else:
+            cur_hy_y = 7.45
+
+        tnx_map = {d.strftime("%Y-%m-%d"): v for d, v in tnx_pts}
+        last_tnx = tnx_pts[-1][1] if tnx_pts else 4.25
+        if hyg_pts and hyg_now_p:
+            for d, p in hyg_pts:
+                # 채권가격 상승 시 수익률 하락 (ΔY ≈ -(ΔP/P)/3.1 * 100)
+                est_y = cur_hy_y - ((p / hyg_now_p - 1.0) / 3.1) * 100.0
+                hy_yield_pts.append((d, est_y))
+                ref_10y = tnx_map.get(d.strftime("%Y-%m-%d"), last_tnx)
+                hy_spread_pts.append((d, max(1.5, est_y - ref_10y)))
+    except Exception:
+        pass
+
+    # 3. 재무부 공식 CSV 기반 10Y, 10Y-2Y, TIPS 10Y 시계열
+    ust_10y_pts = [(d, v["y10"]) for d, v in ust_nom if v.get("y10") is not None]
+    ust_2s10s_pts = [(d, v["y10"] - v["y2"]) for d, v in ust_nom if v.get("y10") is not None and v.get("y2") is not None]
+    ust_tips_pts = [(d, v["real10"]) for d, v in ust_real if v.get("real10") is not None]
+
+    # 2YY=F 선물 폴백 (재무부 CSV마저 지연될 경우)
+    if not ust_2s10s_pts and tnx_pts:
+        y2_fut = _fetch_yf_close_series("2YY=F")
+        y2_map = {d.strftime("%Y-%m-%d"): v for d, v in y2_fut}
+        for d, y10 in tnx_pts:
+            y2 = y2_map.get(d.strftime("%Y-%m-%d"))
+            if y2 is not None:
+                ust_2s10s_pts.append((d, y10 - y2))
+
+    # 4. 지표별 1순위(FRED) -> 2순위(재무부/Yahoo Finance) 매칭
+    source_map = {
+        "BAMLH0A0HYM2":   (_fetch_fred_csv_series("BAMLH0A0HYM2"),   hy_spread_pts, "FRED", "HYG-10Y 스프레드"),
+        "BAMLH0A0HYM2EY": (_fetch_fred_csv_series("BAMLH0A0HYM2EY"), hy_yield_pts,  "FRED", "HYG 내재수익률"),
+        "VIXCLS":         (vix_pts,                                   [],            "CBOE(^VIX)", "FRED"),
+        "T10Y2Y":         (_fetch_fred_csv_series("T10Y2Y"),         ust_2s10s_pts,  "FRED", "미 재무부 공식곡선"),
+        "DGS10":          (_fetch_fred_csv_series("DGS10"),          ust_10y_pts or tnx_pts, "FRED", "미 재무부/^TNX"),
+        "DFII10":         (_fetch_fred_csv_series("DFII10"),         ust_tips_pts,  "FRED", "미 재무부 TIPS"),
+        "NFCI":           (_fetch_fred_csv_series("NFCI"),           move_pts,      "FRED(NFCI)", "ICE BofA ^MOVE"),
+    }
+
+    results = []
+    for meta in FRED_MACRO_SERIES:
+        sid = meta["id"]
+        pri_pts, fb_pts, pri_lbl, fb_lbl = source_map[sid]
+        used_pts = pri_pts if pri_pts else fb_pts
+        used_src = pri_lbl if pri_pts else fb_lbl
+
+        dt_str, latest_val, d_1d, d_1w, d_1m, d_6m = _calc_series_changes(used_pts)
+        if latest_val is None:
+            results.append({
+                "id": f"{sid}", "name": meta["name"], "unit": meta["unit"],
                 "latest_date": "N/A", "latest": None,
                 "chg_1d": None, "chg_1w": None, "chg_1m": None, "chg_6m": None,
                 "regime": "데이터 미수신(N/A)",
-            }
-
-        points.sort(key=lambda x: x[0])
-        latest_dt, latest_val = points[-1]
-
-        def _find_past_val(days_back):
-            if days_back == 1:
-                return points[-2][1] if len(points) >= 2 else None
-            target_dt = latest_dt - timedelta(days=days_back)
-            cand = [v for d, v in points if d <= target_dt]
-            return cand[-1] if cand else (points[0][1] if len(points) > 1 else None)
-
-        def _diff(past_v):
-            return round(latest_val - past_v, 2) if past_v is not None else None
-
-        d_1d = _diff(_find_past_val(1))
-        d_1w = _diff(_find_past_val(7))
-        d_1m = _diff(_find_past_val(30))
-        d_6m = _diff(_find_past_val(180))
+            })
+            continue
 
         regime = "중립·관망"
         if sid == "BAMLH0A0HYM2":
             if latest_val >= 4.5 or (d_1w is not None and d_1w >= 0.35):
                 regime = "신용경색·위험회피 경고"
-            elif latest_val <= 3.3 and (d_1m is None or d_1m <= 0):
+            elif latest_val <= 3.4 and (d_1m is None or d_1m <= 0.1):
                 regime = "신용안정·위험선호(Risk-On)"
         elif sid == "BAMLH0A0HYM2EY":
             regime = "조달비용 상승 경고" if (latest_val >= 8.0 or (d_1m is not None and d_1m >= 0.4)) else "크레딧 수익률 안정"
@@ -349,28 +282,30 @@ def collect_fred_macro():
                 regime = "커브 스티프닝(변곡점 주시)"
             else:
                 regime = "정상 우상향·안정"
-        elif sid == "NFCI":
-            regime = "금융긴축 경고(>0)" if latest_val > 0 else "유동성 완화·안정(<0)"
-        elif sid == "DFII10":
-            regime = "고실질금리 압박" if latest_val >= 2.1 else "실질금리 안정"
         elif sid == "DGS10":
             regime = "할인율 상단 압박" if latest_val >= 4.6 else "벤치마크 금리 안정"
+        elif sid == "DFII10":
+            regime = "고실질금리 압박" if latest_val >= 2.1 else "실질금리 안정"
+        elif sid == "NFCI":
+            if used_src == "ICE BofA ^MOVE":
+                regime = "채권변동성 급등 경고" if latest_val >= 115.0 else "채권시장 변동성 안정"
+            else:
+                regime = "금융긴축 경고(>0)" if latest_val > 0 else "유동성 완화·안정(<0)"
 
-        return {
-            "id": sid,
+        results.append({
+            "id": f"{sid} / {used_src}",
             "name": meta["name"],
             "unit": meta["unit"],
-            "latest_date": latest_dt.strftime("%Y-%m-%d"),
-            "latest": round(latest_val, 2),
+            "latest_date": dt_str,
+            "latest": latest_val,
             "chg_1d": d_1d,
             "chg_1w": d_1w,
             "chg_1m": d_1m,
             "chg_6m": d_6m,
             "regime": regime,
-        }
+        })
 
-    with ThreadPoolExecutor(max_workers=7) as ex:
-        return list(ex.map(_fetch_one, FRED_MACRO_SERIES))
+    return results
 
 
 def get_corp_map():
