@@ -9,10 +9,15 @@ on:
     # - 16:30 UTC = 01:30 KST (4회차: 미국 정규장 장중 + SEC EDGAR 실시간 공시 포착)
     - cron: '30 22,4,10,16 * * *'
   workflow_dispatch:
-
-concurrency:
-  group: berkshire-audit-${{ github.ref }}
-  cancel-in-progress: false
+    inputs:
+      dry_run:
+        description: 'DRY_RUN 모드 (true: 외부 발송/커밋 차단, false: 정식 배포)'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
 
 permissions:
   contents: write
@@ -33,17 +38,21 @@ jobs:
       - name: Restore AI Berkshire Cache
         uses: actions/cache@v4
         with:
-          path: .cache_berkshire
-          key: berkshire-cache-${{ github.os }}-${{ github.run_id }}
+          path: cache
+          key: berkshire-cache-${{ github.run_id }}
           restore-keys: |
-            berkshire-cache-${{ github.os }}-
+            berkshire-cache-
 
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install "requests>=2.31.0" "yfinance>=0.2.50" "pandas>=2.2.0" "google-genai>=1.0.0" "google-api-python-client>=2.100.0" "google-auth>=2.28.0"
+          pip install requests yfinance pandas google-genai google-api-python-client google-auth pytest
 
-      - name: Run Global Berkshire Audit (4x Daily + SEC EDGAR Radar)
+      - name: Run Regression Tests Before Execution
+        run: |
+          pytest -q tests/test_berkshire_bot.py
+
+      - name: Run Global Berkshire Audit
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -51,28 +60,33 @@ jobs:
           NAVER_EMAIL: ${{ secrets.NAVER_EMAIL || 'pakjuny@naver.com' }}
           NAVER_APP_PASS: ${{ secrets.NAVER_APP_PASS }}
           GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run || 'false' }}
         run: python -u global_berkshire_bot.py
 
-      - name: Commit Updated Dividend Rank State (Only on Verified Success)
+      - name: Commit Updated Dividend Rank State (Verified & Non-DryRun Only)
         if: success()
         run: |
-          if [ -f reports/prev_dividend_rank.json ]; then
+          if [ -f reports/latest_state.json ] && grep -q '"rank_state_updated": true' reports/latest_state.json; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add reports/prev_dividend_rank.json
             git diff --staged --quiet || git commit -m "chore: update verified dividend rank state [skip ci]"
             git push
+          else
+            echo "Skip git push: DRY_RUN or rank_state_updated is false."
           fi
 
-      - name: Upload Audit Reports & Ledger
+      - name: Upload Audit Reports, Ledger & Diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: berkshire-reports-${{ github.run_number }}
+          name: berkshire-reports-${{ github.run_number }}-${{ github.run_id }}
           path: |
             reports/*.json
             reports/*.md
             reports/*.html
+            reports/*.log
           retention-days: 30
           if-no-files-found: warn
-          
