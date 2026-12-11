@@ -1122,7 +1122,7 @@ def generate_ai_report(payload):
    - `[BLUE:텍스트]` : 코어·관찰 핵심 종목, 저PER·저PBR 가치 안전마진, 벤치마크·거시 안정 신호
    - `[GREEN:텍스트]` : 적극보유(STRONG_HOLD), 보유유지(HOLD), 위험선호(Risk-On), 플러스(+) 강세 추세
    - `[RED:텍스트]` : 매도·제외(AVOID), 위험회피(Risk-Off), 신용경색·변동성 급등 경고, 구조적 하락추세
-   - `[PURPLE:텍스트]` : 특수상황 촉매(주식소각·자사주·공개매수·우선주 스프레드·SC 13D·YF-CATALYST-SCAN), 비중축소·관망(TRIM_OR_WATCH), 금리차 변곡
+   - `[PURPLE:텍스트]` : 특수상황 촉매(주식소각·자사주·공개매수·우선주 스프레드·SC 13D·NEWS-CATALYST), 비중축소·관망(TRIM_OR_WATCH), 금리차 변곡
 3. 아래 6개 섹션 구조를 빠짐없이 완성하라:
 
 # 0. [FRED 글로벌 거시환경 & 신용·변동성 레이더 (1D · 1W · 1M · 6M)]
@@ -1138,7 +1138,7 @@ def generate_ai_report(payload):
 
 # 3. [한·미 공시·특수상황 레이더 - 일간·주간·월간 Top 5]
 - (3-1) 대한민국 DART: `new_radar.kr`의 일간 Top 5, 주간 Top 5, 월간 Top 5를 각각 출력하되 종목명·현재가·PER/PBR/배당·핵심공시명·`doc_id`·선별 근거를 명확히 기재하라.
-- (3-2) 미국 SEC EDGAR & 촉매 보완 스캔: `new_radar.us`의 `integrated_top5`를 출력하라(`Form`, `doc_id`, 도출 근거, 버크셔 1줄 체크포인트 포함).
+- (3-2) 미국 SEC EDGAR & 실시간 촉매 레이더: `new_radar.us`의 `integrated_top5`를 출력하라(`Form`, `doc_id`, 도출 근거, 버크셔 1줄 체크포인트 포함).
 
 # 4. [글로벌 10개 권역 ETF 추세 분석 & 8개국 30업종 대표주 보유 의사결정]
 - (4-1) 글로벌 10개 권역 대표 ETF 추세 비교표: 반드시 **`1D / 1W / 1M / 6M 수익률`** 4개 구간이 모두 포함된 표로 작성하고 자금 흐름 총평을 덧붙여라.
@@ -1151,7 +1151,7 @@ def generate_ai_report(payload):
 [실시간 통합 원장 JSON]:
 {json.dumps(payload, ensure_ascii=False)}
 """
-candidate_models = [
+    candidate_models = [
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
         "gemini-3.5-pro",
@@ -1186,7 +1186,6 @@ candidate_models = [
     if res_text:
         return res_text
 
-    # 계정에서 현재 지원되는 최신 Gemini 모델 자동 탐색 후 재시도
     try:
         discovered = [
             m.name for m in client.models.list()
