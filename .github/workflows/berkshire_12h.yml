@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   run-berkshire-audit:
@@ -49,6 +49,17 @@ jobs:
           GCP_SA_JSON: ${{ secrets.GCP_SA_JSON }}
         run: python -u global_berkshire_bot.py
 
+      - name: Commit Updated Dividend Rank State
+        if: always()
+        run: |
+          if [ -f reports/prev_dividend_rank.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add reports/prev_dividend_rank.json
+            git diff --staged --quiet || git commit -m "chore: update dividend rank state"
+            git push
+          fi
+
       - name: Upload Audit Reports & Ledger
         if: always()
         uses: actions/upload-artifact@v4
@@ -57,7 +68,6 @@ jobs:
           path: |
             reports/*.json
             reports/*.md
+            reports/*.html
           retention-days: 30
           if-no-files-found: warn
-
-          git add reports/prev_dividend_rank.json && git commit -m "chore: update dividend rank state" && git push
