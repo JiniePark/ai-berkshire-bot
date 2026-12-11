@@ -59,3 +59,5 @@ jobs:
             reports/*.md
           retention-days: 30
           if-no-files-found: warn
+
+          git add reports/prev_dividend_rank.json && git commit -m "chore: update dividend rank state" && git push
