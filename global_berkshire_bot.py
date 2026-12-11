@@ -1025,6 +1025,9 @@ def scan_us_new_radar(excluded_tickers):
 # ==============================================================================
 def generate_ai_report(payload):
     client = genai.Client(api_key=GEMINI_API_KEY)
+    # 표 깨짐 방지를 위해 JSON 직렬화 전 파이프(|)를 가운뎃점(·)으로 정제
+    safe_json = json.dumps(payload, ensure_ascii=False).replace(" | ", " · ")
+
     prompt = f"""
 너는 워렌 버핏, 찰리 멍거, 단융핑, 리루 4인의 거장으로 구성된 'AI 버크셔 투자감사위원회'이자 증거기반 회계·공시 감사관('깐깐한 김이사')이다.
 아래 실시간 통합 원장(JSON)을 바탕으로 투자 의사결정용 종합 감사 리포트를 한국어 마크다운으로 작성하라.
@@ -1036,89 +1039,74 @@ def generate_ai_report(payload):
    - `[GREEN:텍스트]` : 적극보유(STRONG_HOLD), 보유유지(HOLD), 위험선호(Risk-On), 플러스(+) 강세 추세
    - `[RED:텍스트]` : 매도·제외(AVOID), 위험회피(Risk-Off), 신용경색·변동성 급등 경고, 구조적 하락추세
    - `[PURPLE:텍스트]` : 특수상황 촉매(주식소각·자사주·공개매수·우선주 스프레드·SC 13D), 비중축소·관망(TRIM_OR_WATCH), 금리차 변곡
-3. 모든 종목 평가에는 원장의 `score_30`(**`XX.X / 30점`**)과 산출 근거(`score_proof` / `selection_proof`)를 반드시 병기하라.
-4. 출력 토큰을 아끼기 위해 섹션이나 하위 리스트를 임의로 생략하지 말고 아래 6개 대섹션과 모든 하위 항목을 끝까지 완전하게 작성하라:
+3. 모든 종목 평가에는 원장의 `score_30`(**`XX.X / 30점`**)과 산출 근거(`score_proof` / `selection_proof`)를 반드시 병기하라. (표 셀 내부에는 절대 `|` 기호를 넣지 마라.)
+4. 아래 6개 대섹션과 모든 하위 항목을 생략 없이 끝까지 완전하게 작성하라:
 
 # 0. [FRED 글로벌 거시환경 & 신용·변동성 레이더 (1D · 1W · 1M · 6M)]
-- `fred_macro` 7대 지표를 마크다운 표로 정리하라.
-- 컬럼: `지표명 (시리즈ID) | 기준일 | 최신값 | 1D 변화 | 1W 변화 | 1M 변화 | 6M 변화 | 기관 국면 판정`
-- 표 하단에 하이일드 스프레드·TIPS 실질금리·VIX 변화가 현재 글로벌 주식·신흥국·가치주 비중 조절에 주는 시사점을 3줄로 요약하라.
+- `fred_macro` 7대 지표를 마크다운 표(`지표명 (시리즈ID) | 기준일 | 최신값 | 1D 변화 | 1W 변화 | 1M 변화 | 6M 변화 | 기관 국면 판정`)로 정리하고 하단에 시사점 3줄 요약을 작성하라.
 
 # 1. [코어 보유 4종목 & 지정 관찰 4종목 실시간 점검표 (30점 만점)]
-- `core_and_watch_8` 8종목의 티커, 종목명, 구분, 현재 비중(목표 밴드), 현재가, PER, PBR, ROE, 배당률, 30점 만점 점수 및 산출근거, 최신 DART 공시(`접수일자/doc_id`)를 표로 작성하고 [리밸런싱 핵심 3줄 요약]을 제시하라.
+- `core_and_watch_8` 8종목 전체 표와 [리밸런싱 핵심 3줄 요약]을 제시하라.
 
 # 2. [배당성장주 Top 30 선별 결과 및 종목별 선정 증명 (30점 만점)]
-- `dividend_top30` 30개 종목 전체(1위~30위 누락 금지)를 표(`순위 | 종목명(티커) | 시장/업종 | 주가 | PER/PBR | 배당률(우선주 스프레드) | 30점 점수 | 선정 증명 근거`)로 작성하고, 상위 1~10위 및 우선주 스프레드 우위 종목의 핵심 감사 포인트를 요약하라.
+- `dividend_top30` 30개 종목 전체(1위~30위 누락 금지)를 표(`순위 | 종목명(티커) | 시장/업종 | 주가 | PER/PBR | 배당률(우선주 스프레드) | 30점 점수 | 선정 증명 근거`)로 작성하고 상위 1~10위 및 우선주 스프레드 감사 포인트를 요약하라.
 
 # 3. [한·미 공시·특수상황 레이더 - 일간·주간·월간 Top 5 (30점 만점)]
-- (3-1) 대한민국 DART 레이더: **`new_radar.kr`의 `daily_top5`(일간 Top 5), `weekly_top5`(주간 Top 5), `monthly_top5`(월간 Top 5) 합계 15개 종목을 절대 생략하지 말고 반드시 3개의 소제목(`#### 일간 Top 5`, `#### 주간 Top 5`, `#### 월간 Top 5`)으로 구분하여 모두 출력하라.** 각 종목마다 종목명(티커)·현재가·PER/PBR/배당·30점 점수·핵심공시명·`doc_id`·선별 근거를 기재하라.
-- (3-2) 미국 SEC EDGAR & 실시간 촉매 레이더: `new_radar.us.integrated_top5` 5종목을 모두 출력하라(`Form`, `doc_id`, 현재가, PER/PBR/배당, 30점 점수, 도출 근거, 버크셔 1줄 체크포인트 포함).
+- (3-1) 대한민국 DART 레이더: `new_radar.kr`의 `daily_top5`, `weekly_top5`, `monthly_top5` 합계 15개 종목을 반드시 `#### 일간 Top 5`, `#### 주간 Top 5`, `#### 월간 Top 5` 소제목으로 구분해 모두 출력하라.
+- (3-2) 미국 SEC EDGAR & 실시간 촉매 레이더: `new_radar.us.integrated_top5` 5종목을 모두 출력하라.
 
 # 4. [글로벌 10개 권역 ETF 추세 & 8개국 30업종 대표주 보유 의사결정 (30점 만점)]
-- (4-1) 글로벌 10개 권역 대표 ETF 추세 비교표: 반드시 **`1D / 1W / 1M / 6M 수익률`** 4개 구간이 모두 포함된 표로 작성하고 자금 흐름 총평을 덧붙여라.
-- (4-2) 8개국 30개 업종 대표주 국가별 평균 점수·추세 요약표 (`country_summaries` 8개국 전체).
-- (4-3) 30개 글로벌 업종별 시총 대표주 보유 의사결정 매트릭스 (`sector_matrix_30` 30개 업종 x 8개국 전체).
+- (4-1) `region_etfs_10` 10개 권역 대표 ETF 추세 비교표 (`권역 | 티커 | ETF 명칭 | 현재가 | 1D 수익률 | 1W 수익률 | 1M 수익률 | 6M 수익률 | 추세 국면 판정`) 및 자금 흐름 총평.
+- (4-2) `country_summaries` 8개국 평균 점수·추세 요약표.
+- (4-3) `sector_matrix_30` 30개 업종 × 8개국 전체 보유 의사결정 매트릭스 표.
 
 # 5. [AI 버크셔 4인 구루 종합 투자 의견]
-- 워렌 버핏, 찰리 멍거, 단융핑, 리루 4인 거장이 앞선 거시지표·코어주·배당상위주·한미레이더·글로벌업종 결과를 종합 비평하고 [최우선 실행 액션 3가지]로 마무리하라.
+- 워렌 버핏, 찰리 멍거, 단융핑, 리루 4인 거장의 종합 비평과 [최우선 실행 액션 3가지]로 마무리하라.
 
 [실시간 통합 원장 JSON]:
-{json.dumps(payload, ensure_ascii=False)}
+{safe_json}
 """
     candidate_models = [
         "gemini-2.5-flash",
-        "gemini-3.5-flash",
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
         "gemini-2.5-pro",
     ]
-    tried = set()
     last_err = None
 
-    def _try_models(model_list):
-        nonlocal last_err
-        for m_name in model_list:
-            clean_name = m_name.replace("models/", "").strip()
-            if not clean_name or clean_name in tried:
-                continue
-            tried.add(clean_name)
-            try:
-                resp = client.models.generate_content(
-                    model=clean_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.15,
-                        max_output_tokens=16384,
-                    ),
-                )
-                if resp and getattr(resp, "text", None):
-                    print(f"✅ AI 리포트 생성 완료 (사용 모델: {clean_name})")
-                    return resp.text
-            except Exception as e:
-                last_err = e
-                print(f"⚠️ 모델 {clean_name} 호출 재시도/폴백: {e}")
-                time.sleep(1.5)
-        return None
-
-    res_text = _try_models(candidate_models)
-    if res_text:
-        return res_text
-
-    try:
-        discovered = [
-            m.name for m in client.models.list()
-            if "gemini" in getattr(m, "name", "").lower()
-            and "generateContent" in (
-                getattr(m, "supported_actions", None)
-                or getattr(m, "supported_generation_methods", None)
-                or []
+    for m_name in candidate_models:
+        try:
+            cfg = types.GenerateContentConfig(
+                temperature=0.15,
+                max_output_tokens=65536,
+                thinking_config=types.ThinkingConfig(thinking_budget=1024),
             )
-        ]
-        res_text = _try_models(discovered[:5])
-        if res_text:
-            return res_text
-    except Exception as e:
-        last_err = e
+            resp = client.models.generate_content(model=m_name, contents=prompt, config=cfg)
+            full_text = getattr(resp, "text", "") or ""
+            if not full_text:
+                continue
+
+            # 혹시라도 MAX_TOKENS로 중간에 끊긴 경우 최대 2회 자동 이어쓰기
+            for _ in range(2):
+                cands = getattr(resp, "candidates", None) or []
+                f_reason = str(getattr(cands[0], "finish_reason", "")) if cands else ""
+                if "MAX_TOKENS" not in f_reason and "# 5." in full_text:
+                    break
+                print(f"⚠️ 출력 길이 보완을 위해 자동 이어쓰기 실행 중 ({m_name})...")
+                cont_prompt = (
+                    "앞선 리포트 출력이 토큰 한도로 중간에 끊겼다. "
+                    "직전 마지막 줄에 이어서 중복 없이 나머지 섹션(# 4 및 # 5 전체)을 끝까지 완성하라.\n\n"
+                    f"[직전 출력 끝부분]:\n{full_text[-2500:]}"
+                )
+                resp = client.models.generate_content(model=m_name, contents=cont_prompt, config=cfg)
+                more = getattr(resp, "text", "") or ""
+                if more:
+                    full_text += "\n" + more
+
+            print(f"✅ AI 리포트 생성 완료 (사용 모델: {m_name}, 총 {len(full_text)}자)")
+            return full_text
+        except Exception as e:
+            last_err = e
+            print(f"⚠️ 모델 {m_name} 호출 재시도/폴백: {e}")
+            time.sleep(1.5)
 
     raise RuntimeError(f"모든 Gemini 모델 호출 실패: {last_err}")
 
