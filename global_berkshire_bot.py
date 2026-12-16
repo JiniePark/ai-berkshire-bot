@@ -22,7 +22,6 @@ from googleapiclient.discovery import build
 from google import genai
 from google.genai import types
 
-# yfinance 불필요한 콘솔 노이즈 억제
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 # ==============================================================================
@@ -32,11 +31,12 @@ DART_API_KEY   = os.environ.get("DART_API_KEY", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GOOGLE_DOC_ID  = os.environ.get("GOOGLE_DOC_ID", "").strip()
 
-NAVER_EMAIL    = os.environ.get("NAVER_EMAIL", "pakjuny@naver.com").strip()
-NAVER_APP_PASS = os.environ.get("NAVER_APP_PASS", "").strip()
-RECEIVER_EMAIL = os.environ.get("RECEIVER_EMAIL", "pakjuny@naver.com").strip()
+NAVER_EMAIL    = (os.environ.get("NAVER_EMAIL") or os.environ.get("NAVER_USER") or "pakjuny@naver.com").strip()
+NAVER_APP_PASS = (os.environ.get("NAVER_APP_PASS") or os.environ.get("NAVER_APP_PW") or "").strip()
+RECEIVER_EMAIL = os.environ.get("RECEIVER_EMAIL", NAVER_EMAIL).strip()
 GCP_SA_JSON    = os.environ.get("GCP_SA_JSON", "").strip()
 DRY_RUN        = os.environ.get("DRY_RUN", "false").strip().lower() == "true"
+GITHUB_RUN_ID  = os.environ.get("GITHUB_RUN_ID", "local").strip()
 
 CACHE_DIR  = "cache"
 REPORT_DIR = "reports"
@@ -46,7 +46,7 @@ DART_VIEW_BASE = "https://" + "dart.fss.or.kr/dsaf001/main.do?rcpNo="
 NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
 SEC_SEARCH_URL = "https://" + "efts.sec.gov/LATEST/search-index"
 
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/9.1 (pakjuny@naver.com)"}
+SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/9.2 (pakjuny@naver.com)"}
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -58,9 +58,10 @@ TODAY_DASH = NOW_DT.strftime("%Y-%m-%d")
 D7_DASH = (NOW_DT - timedelta(days=7)).strftime("%Y-%m-%d")
 
 GEMINI_MODEL_CANDIDATES = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-2.5-pro",
 ]
 
 # ==============================================================================
@@ -158,7 +159,7 @@ def load_dividend_watchlist(filepath="dividend_growth_watchlist.json"):
     raise FileNotFoundError(f"워치리스트 파일을 찾을 수 없거나 비어 있습니다: {filepath}")
 
 # ==============================================================================
-# 4. 실시간 시세 & OpenDART 재무제표 정밀 감사 (이상치 필터 + 3Q/2Q 연율화 보정)
+# 4. 실시간 시세 & OpenDART 재무제표 정밀 감사
 # ==============================================================================
 def get_corp_map():
     os.makedirs(CACHE_DIR, exist_ok=True)
@@ -285,7 +286,6 @@ def fetch_yf_metrics(yf_ticker, is_etf=False):
                 if roe_val is not None and -85.0 <= roe_val <= 85.0:
                     out["roe_pct"] = roe_val
 
-        # 배당수익률 100배 왜곡 방지 보정
         cand_dy = None
         div_rate = inf.get("dividendRate")
         t_dy = inf.get("trailingAnnualDividendYield")
@@ -310,7 +310,6 @@ def fetch_yf_metrics(yf_ticker, is_etf=False):
     return out
 
 def fetch_dart_financial_audit(corp_code):
-    """OpenDART 최근 확정 재무제표 기반 부채비율·OPM·ROE 실측 감사 및 이상치(±85% 초과) 차단"""
     default_out = {"debt_ratio_pct": None, "opm_pct": None, "roe_pct": None, "audit_basis": "N/A"}
     if not corp_code:
         return default_out
@@ -322,9 +321,9 @@ def fetch_dart_financial_audit(corp_code):
     sess = get_session()
     cur_yr = NOW_DT.year
     candidates = [
-        (str(cur_yr - 1), "11011"),  # 직전 사업보고서
-        (str(cur_yr),     "11014"),  # 당해 3Q 보고서
-        (str(cur_yr),     "11012"),  # 당해 반기 보고서
+        (str(cur_yr - 1), "11011"),
+        (str(cur_yr),     "11014"),
+        (str(cur_yr),     "11012"),
         (str(cur_yr - 2), "11011"),
     ]
 
@@ -834,11 +833,11 @@ def generate_guru_commentary(payload):
             if txt:
                 parsed = json.loads(txt)
                 if isinstance(parsed, dict):
-                    print(f"✅ [4대 구루 코멘트 생성 완료] 사용 모델: {model_name}")
+                    print(f"✅ [4대 구루 코멘트 생성 완료] 사용 모델: {model_name}", flush=True)
                     return parsed
         except Exception as e:
-            print(f"⚠️ 모델 {model_name} 폴백 전환: {e}")
-            time.sleep(2.0)
+            print(f"⚠️ 모델 {model_name} 폴백 전환: {e}", flush=True)
+            time.sleep(1.5)
     return fallback
 
 def build_reports(payload, guru_data):
@@ -854,7 +853,7 @@ def build_reports(payload, guru_data):
     horizons = guru_data.get("horizon_summary") or {}
 
     md = [
-        f"# 📊 [AI 버크셔 v9.1 정밀감사] 코어·관찰 8종목 · 10개 권역 ETF · 배당성장 Top 10 · 공시 레이더",
+        "# 📊 [AI 버크셔 v9.2 정밀감사] 코어·관찰 8종목 · 10개 권역 ETF · 배당성장 Top 10 · 공시 레이더",
         f"- **갱신 시각:** {NOW_KST} | **감사 기준:** OpenDART 실측 재무·공시 + 실시간 시세",
         "",
         "## 1. 코어 보유 4종목 & 지정 관찰 4종목 정밀 점검표",
@@ -941,7 +940,6 @@ def build_reports(payload, guru_data):
     else:
         md.append("- 최근 7일 내 기존 유니버스 외 신규 주주가치 트리거 포착 종목이 없습니다.")
 
-    # 미국 SEC EDGAR 미포착 시 섹션 자동 제외
     if us_radar:
         md.extend([
             "",
@@ -979,27 +977,22 @@ def build_reports(payload, guru_data):
     return "\n".join(md)
 
 # ==============================================================================
-# 7. 4색 시맨틱 HTML 렌더러, 아티팩트 저장, Google Docs & 네이버 메일 발송
+# 7. 4색 시맨틱 HTML 렌더러, 상태 원장(latest_state.json), Docs & 메일 발송
 # ==============================================================================
 def apply_four_color_html(escaped_text):
-    # 1. 마크다운 볼드(**...**) -> 파랑(#1d4ed8)
     s = re.sub(r"\*\*(.+?)\*\*", r'<strong style="color:#1d4ed8;">\1</strong>', escaped_text)
-    # 2. 마크다운 링크([label](url)) -> 파랑(#1d4ed8)
     s = re.sub(
         r"\[([^\]]+)\]\((https?://[^\)]+)\)",
         r'<a href="\2" target="_blank" style="color:#1d4ed8;text-decoration:underline;font-weight:600;">\1</a>',
         s,
     )
-    # 3. 인라인 코드(`...`) -> 보라(#7e22ce)
     s = re.sub(
         r"`([^`]+)`",
         r'<code style="color:#7e22ce;background:#f3e8ff;padding:1px 4px;border-radius:3px;font-size:12px;">\1</code>',
         s,
     )
-    # 4. 긍정 지표/정상 -> 초록(#15803d), 경고/RedFlag -> 빨강(#dc2626)
     s = s.replace("✅ 정상", '<span style="color:#15803d;font-weight:600;">✅ 정상</span>')
     s = s.replace("RedFlag", '<span style="color:#dc2626;font-weight:700;">RedFlag</span>')
-    # 5. 부호 포함 백분율·점수 하이라이팅 ([+-]? 포함)
     s = re.sub(
         r"([+-]?\d+(?:\.\d+)?(?:점|%))",
         r'<span style="color:#1d4ed8;font-weight:600;">\1</span>',
@@ -1068,20 +1061,46 @@ def markdown_to_email_html(md_text):
     html_parts.append("</body></html>")
     return "\n".join(html_parts)
 
-def save_local_artifacts(report_text, payload):
+def save_local_artifacts(report_text, payload, email_sent=False, docs_written=False):
     os.makedirs(REPORT_DIR, exist_ok=True)
     ts = NOW_DT.strftime("%Y%m%d_%H%M")
     md_path = os.path.join(REPORT_DIR, f"berkshire_audit_{ts}.md")
     json_path = os.path.join(REPORT_DIR, f"berkshire_ledger_{ts}.json")
+    html_path = os.path.join(REPORT_DIR, f"berkshire_audit_{ts}.html")
+    state_path = os.path.join(REPORT_DIR, "latest_state.json")
+
+    html_text = markdown_to_email_html(report_text)
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(report_text)
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
-    print(f"✅ [아티팩트 백업 저장 완료] {md_path}, {json_path}")
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(html_text)
+
+    state_obj = {
+        "run_id": GITHUB_RUN_ID,
+        "timestamp_kst": NOW_KST,
+        "dry_run": DRY_RUN,
+        "data_validated": True,
+        "report_saved": True,
+        "email_sent": bool(email_sent),
+        "docs_written": bool(docs_written),
+        "rank_state_updated": not DRY_RUN,
+        "artifacts": {
+            "markdown": md_path,
+            "ledger": json_path,
+            "html": html_path,
+        },
+    }
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump(state_obj, f, ensure_ascii=False, indent=2)
+
+    print(f"✅ [아티팩트·상태파일 저장 완료] {state_path} | {json.dumps(state_obj, ensure_ascii=False)}", flush=True)
+    return state_obj
 
 def update_google_doc(doc_id, text):
-    if not doc_id or not GCP_SA_JSON:
-        return
+    if DRY_RUN or not doc_id or not GCP_SA_JSON:
+        return False
     try:
         from google.oauth2 import service_account
         creds = service_account.Credentials.from_service_account_info(
@@ -1096,14 +1115,16 @@ def update_google_doc(doc_id, text):
             reqs.append({"deleteContentRange": {"range": {"startIndex": 1, "endIndex": end_idx - 1}}})
         reqs.append({"insertText": {"location": {"index": 1}, "text": text}})
         docs_service.documents().batchUpdate(documentId=doc_id, body={"requests": reqs}).execute()
-        print("✅ [Google Docs 동기화 완료]")
+        print("✅ [Google Docs 동기화 완료]", flush=True)
+        return True
     except Exception as e:
-        print(f"⚠️ [Google Docs 동기화 건너뜀]: {e}")
+        print(f"⚠️ [Google Docs 동기화 건너뜀]: {e}", flush=True)
+        return False
 
 def send_naver_email(subject, body_text):
     if DRY_RUN:
-        print("ℹ️ DRY_RUN=true 설정으로 이메일 발송을 건너뜁니다.")
-        return
+        print("ℹ️ DRY_RUN=true 설정으로 이메일 발송을 건너뜁니다.", flush=True)
+        return False
     if not NAVER_APP_PASS:
         raise RuntimeError("DRY_RUN=false 상태이나 NAVER_APP_PASS 시크릿이 설정되지 않았습니다.")
     try:
@@ -1116,28 +1137,34 @@ def send_naver_email(subject, body_text):
         with smtplib.SMTP_SSL("smtp.naver.com", 465, timeout=20) as server:
             server.login(NAVER_EMAIL, NAVER_APP_PASS)
             server.sendmail(NAVER_EMAIL, [RECEIVER_EMAIL], msg.as_string())
-        print(f"✅ [네이버 메일 발송 완료] 수신처: {RECEIVER_EMAIL}")
+        print(f"✅ [네이버 메일 발송 완료] 수신처: {RECEIVER_EMAIL}", flush=True)
+        return True
     except Exception as e:
         raise RuntimeError(f"네이버 메일 발송 실패: {e}") from e
 
 # ==============================================================================
 # 8. 메인 실행 파이프라인
 # ==============================================================================
-def main():
+def main(dry_run=None):
+    global DRY_RUN
+    if dry_run is not None:
+        DRY_RUN = bool(dry_run)
+
     t0 = time.time()
+    print(f"🚀 [BOOT] AI Berkshire v9.2 파이프라인 시작 (run_id={GITHUB_RUN_ID}, dry_run={DRY_RUN}, time={NOW_KST})", flush=True)
     if not DART_API_KEY:
         raise ValueError("GitHub Secrets에 DART_API_KEY를 먼저 등록하세요.")
 
-    print(f"⏳ [1/4] 코어·관찰 8종목 및 10개 권역 대표 ETF 수집 중 ({NOW_KST})...")
+    print("⏳ [1/4] 코어·관찰 8종목 및 10개 권역 대표 ETF 수집 중...", flush=True)
     code_to_corp = get_corp_map()
     core_watch = collect_core_and_watch(code_to_corp)
     region_etfs = collect_region_etfs()
 
     watchlist, schema_ver = load_dividend_watchlist()
-    print(f"⏳ [2/4] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...")
+    print(f"⏳ [2/4] 배당성장주 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 스코어링 중...", flush=True)
     div_top10, total_tickers, total_groups = build_dividend_top10(watchlist, code_to_corp)
 
-    print("⏳ [3/4] 미편입 한·미 신규 특이공시 레이더 스캔 중...")
+    print("⏳ [3/4] 미편입 한·미 신규 특이공시 레이더 스캔 중...", flush=True)
     excluded_kr = set(CORE_WATCH_UNIVERSE.keys()) | {
         it["ticker"] for it in watchlist if it["market"] == "KR"
     } | {
@@ -1162,17 +1189,17 @@ def main():
         "new_radar": {"kr": kr_radar, "us": us_radar},
     }
 
-    print("🧠 [4/4] 4대 구루 의사결정 분석 및 통합 감사 리포트 생성·발송 중...")
+    print("🧠 [4/4] 4대 구루 의사결정 분석 및 통합 감사 리포트 생성·발송 중...", flush=True)
     guru_data = generate_guru_commentary(payload)
     final_report = build_reports(payload, guru_data)
 
-    save_local_artifacts(final_report, payload)
-    update_google_doc(GOOGLE_DOC_ID, final_report)
-    send_naver_email(
-        f"[AI 버크셔 v9.1 정밀감사] {NOW_DT.strftime('%m/%d %H:%M')} 포트폴리오·ETF·공시 브리핑",
+    docs_written = update_google_doc(GOOGLE_DOC_ID, final_report)
+    email_sent = send_naver_email(
+        f"[AI 버크셔 v9.2 정밀감사] {NOW_DT.strftime('%m/%d %H:%M')} 포트폴리오·ETF·공시 브리핑",
         final_report,
     )
-    print(f"✅ 전체 파이프라인 완료! (총 소요시간: {time.time() - t0:.1f}초)")
+    save_local_artifacts(final_report, payload, email_sent=email_sent, docs_written=docs_written)
+    print(f"✅ 전체 파이프라인 완료! (총 소요시간: {time.time() - t0:.1f}초)", flush=True)
 
 if __name__ == "__main__":
     main()
