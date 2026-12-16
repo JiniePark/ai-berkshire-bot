@@ -2,11 +2,6 @@ name: AI Berkshire 6-Hour (4x Daily) Naver Mail & Audit
 
 on:
   schedule:
-    # 하루 4회 (6시간 간격) KST 기준 자동 실행:
-    # - 22:30 UTC = 07:30 KST (1회차: 미국 정규장 마감 + 한국·일본 개장 전 브리핑)
-    # - 04:30 UTC = 13:30 KST (2회차: 한국·아시아 장중 흐름 + 오전 DART 공시 점검)
-    # - 10:30 UTC = 19:30 KST (3회차: 한국·아시아 정규장 마감 + 장후 DART 집중 공시)
-    # - 16:30 UTC = 01:30 KST (4회차: 미국 정규장 장중 + SEC EDGAR 실시간 공시 포착)
     - cron: '30 22,4,10,16 * * *'
   workflow_dispatch:
     inputs:
@@ -64,6 +59,28 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run || 'false' }}
         run: python -u global_berkshire_bot.py
+
+      - name: Verify Pipeline Execution & Email Delivery
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run || 'false' }}
+        run: |
+          if [ ! -f reports/latest_state.json ]; then
+            echo "❌ reports/latest_state.json이 생성되지 않았습니다 (0초 무음 종료)."
+            exit 1
+          fi
+          grep -q "\"run_id\": \"${GITHUB_RUN_ID}\"" reports/latest_state.json || {
+            echo "❌ latest_state.json이 이번 실행(${GITHUB_RUN_ID})에서 갱신되지 않았습니다."
+            cat reports/latest_state.json
+            exit 1
+          }
+          if [ "${DRY_RUN}" = "false" ]; then
+            grep -q '"email_sent": true' reports/latest_state.json || {
+              echo "❌ DRY_RUN=false 모드였으나 메일이 발송되지 않았습니다."
+              cat reports/latest_state.json
+              exit 1
+            }
+          fi
 
       - name: Commit Updated Dividend Rank State (Verified & Non-DryRun Only)
         if: success()
