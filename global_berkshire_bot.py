@@ -1,10 +1,12 @@
 import os
 import io
 import re
+import sys
 import html
 import json
 import time
 import math
+import inspect
 import zipfile
 import smtplib
 import logging
@@ -47,7 +49,7 @@ NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
 SEC_SEARCH_URL = "https://" + "efts.sec.gov/LATEST/search-index"
 FRED_CSV_BASE  = "https://" + "fred.stlouisfed.org/graph/fredgraph.csv?id="
 
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/9.5 (pakjuny@naver.com)"}
+SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/9.6 (pakjuny@naver.com)"}
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -59,9 +61,8 @@ TODAY_DASH = NOW_DT.strftime("%Y-%m-%d")
 D7_DASH = (NOW_DT - timedelta(days=7)).strftime("%Y-%m-%d")
 
 GEMINI_MODEL_CANDIDATES = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-pro",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
 ]
 
 # ==============================================================================
@@ -1100,7 +1101,6 @@ def build_dividend_and_pref_analysis(watchlist, code_to_corp):
             pass
 
     pref_spread_list.sort(key=lambda x: (x["discount_pct"] or 0), reverse=True)
-    # 별도 절삭 없이 전체 80여 개 종목 일체 반환
     return scored, pref_spread_list, len(watchlist), len(grouped)
 
 def scan_kr_new_radar(excluded_codes, code_to_corp):
@@ -1117,7 +1117,7 @@ def scan_kr_new_radar(excluded_codes, code_to_corp):
             for d in (res.get("list") or []):
                 sc = (d.get("stock_code") or "").strip()
                 cname = (d.get("corp_name") or "").strip()
-                if len(sc) != 6 or sc in excluded_codes or "스팩" in cname or "리츠" in cname:
+                if not re.match(r"^\d{6}$", sc) or sc in excluded_codes or "스팩" in cname or "리츠" in cname:
                     continue
                 rnm = (d.get("report_nm") or "").strip()
                 rdt = (d.get("rcept_dt") or "").strip()
@@ -1321,7 +1321,18 @@ def generate_guru_synthesis(payload):
 }}
 """
     client = genai.Client(api_key=GEMINI_API_KEY)
-    for model_name in GEMINI_MODEL_CANDIDATES:
+    candidates = list(GEMINI_MODEL_CANDIDATES)
+    try:
+        for m in client.models.list():
+            mname = getattr(m, "name", "")
+            if "gemini" in mname and "flash" in mname and "tts" not in mname and "image" not in mname:
+                short_name = mname.replace("models/", "")
+                if short_name not in candidates:
+                    candidates.append(short_name)
+    except Exception:
+        pass
+
+    for model_name in candidates[:5]:
         try:
             resp = client.models.generate_content(
                 model=model_name,
@@ -1339,7 +1350,7 @@ def generate_guru_synthesis(payload):
                     return parsed
         except Exception as e:
             print(f"⚠️ 모델 {model_name} 폴백 전환: {e}", flush=True)
-            time.sleep(1.5)
+            time.sleep(1.2)
     return fallback
 
 def build_reports(payload, guru_data):
@@ -1366,7 +1377,7 @@ def build_reports(payload, guru_data):
     top_kr = kr_radar[0] if kr_radar else None
 
     md = [
-        "# 📊 AI Berkshire 글로벌 투자·공시 정밀 감사 브리핑 (v9.5 전수평가 완결판)",
+        "# 📊 AI Berkshire 글로벌 투자·공시 정밀 감사 브리핑 (v9.6 전수평가 완결판)",
         f"- **기준 시각:** {NOW_KST} | **감사 기준:** OpenDART · FRED · Yahoo Finance 실측 원장 | **거시 국면:** **{macro['regime']}**",
         "- **통일 30점 만점 기준:** `가치주 관점(10점: PBR·PER)` + `배당주 관점(10점: 배당률·환원)` + `성장주 관점(10점: ROE·이익/매출성장)` = **총점 30점**",
         "- **5색 시맨틱 범례:** `파랑(핵심종목·티커·원문링크·수치)` | `초록(STRONG_BUY·ACCUMULATE·STRONG_HOLD·OVERWEIGHT)` | `빨강(FINANCIAL_CAUTION·EVENT_CAUTION·RedFlag)` | `보라(BUY_ON_DIP·WATCH_ENTRY·구루판결)` | `검정(일반데이터)`",
@@ -1761,7 +1772,7 @@ def send_naver_email(subject, body_text):
         raise RuntimeError(f"네이버 메일 발송 실패: {e}") from e
 
 # ==============================================================================
-# 9. 메인 실행 파이프라인
+# 9. 메인 실행 파이프라인 및 무음 종료 방지 엔트리포인트
 # ==============================================================================
 def main(dry_run=None):
     global DRY_RUN
@@ -1769,7 +1780,7 @@ def main(dry_run=None):
         DRY_RUN = bool(dry_run)
 
     t0 = time.time()
-    print(f"🚀 [BOOT] AI Berkshire v9.5 전수평가 완결판 시작 (run_id={GITHUB_RUN_ID}, dry_run={DRY_RUN}, time={NOW_KST})", flush=True)
+    print(f"🚀 [BOOT] AI Berkshire v9.6 전수평가 완결판 시작 (run_id={GITHUB_RUN_ID}, dry_run={DRY_RUN}, time={NOW_KST})", flush=True)
     if not DART_API_KEY:
         raise ValueError("GitHub Secrets에 DART_API_KEY를 먼저 등록하세요.")
 
@@ -1794,7 +1805,7 @@ def main(dry_run=None):
     } | {"329180"}
     excluded_us = {it["ticker"].upper() for it in watchlist if it["market"] != "KR"} | {
         etf["ticker"].upper() for etf in REGION_ETFS
-    } | {b["ticker"].upper() for b in BI_2027_50 if b["country"] == "US"}
+    } | {b["ticker"].upper() for b in bi_2027_50 if b["country"] == "US"}
     kr_radar = scan_kr_new_radar(excluded_kr, code_to_corp)
     us_radar = scan_us_new_radar(excluded_us)
 
@@ -1820,11 +1831,42 @@ def main(dry_run=None):
 
     docs_written = update_google_doc(GOOGLE_DOC_ID, final_report)
     email_sent = send_naver_email(
-        f"[AI 버크셔 감사 v9.5] {NOW_DT.strftime('%Y-%m-%d %H:%M')} BI50·배당전수({len(div_all)}종목)·거시·공시 브리핑",
+        f"[AI 버크셔 감사 v9.6] {NOW_DT.strftime('%Y-%m-%d %H:%M')} BI50·배당전수({len(div_all)}종목)·거시·공시 브리핑",
         final_report,
     )
     save_local_artifacts(final_report, payload, email_sent=email_sent, docs_written=docs_written)
     print(f"✅ 전체 파이프라인 완료! (총 소요시간: {time.time() - t0:.1f}초)", flush=True)
 
+def _parse_bool_env(name: str, default: bool = False) -> bool:
+    val = os.getenv(name)
+    if val is None or val.strip() == "":
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "y", "on")
+
+def _entrypoint() -> None:
+    dry_run_flag = _parse_bool_env("DRY_RUN", default=False)
+    expected_run_id = os.getenv("GITHUB_RUN_ID", "").strip()
+    sig = inspect.signature(main)
+    if "dry_run" in sig.parameters:
+        main(dry_run=dry_run_flag)
+    else:
+        main()
+
+    state_path = os.path.join(REPORT_DIR, "latest_state.json")
+    if not os.path.exists(state_path):
+        print("❌ [ERROR] reports/latest_state.json이 생성되지 않았습니다.", flush=True)
+        sys.exit(1)
+
+    with open(state_path, "r", encoding="utf-8") as f:
+        state = json.load(f)
+
+    if expected_run_id and str(state.get("run_id", "")) != expected_run_id:
+        print(f"❌ [ERROR] 상태 파일이 이번 실행({expected_run_id})에서 갱신되지 않았습니다: {state}", flush=True)
+        sys.exit(1)
+
+    if not dry_run_flag and not state.get("email_sent", False):
+        print(f"❌ [ERROR] DRY_RUN=false 모드였으나 메일이 발송되지 않았습니다: {state}", flush=True)
+        sys.exit(1)
+
 if __name__ == "__main__":
-    main()
+    _entrypoint()
