@@ -47,7 +47,7 @@ NAVER_M_BASE   = "https://" + "m.stock.naver.com/api/stock"
 SEC_SEARCH_URL = "https://" + "efts.sec.gov/LATEST/search-index"
 FRED_CSV_BASE  = "https://" + "fred.stlouisfed.org/graph/fredgraph.csv?id="
 
-SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/9.0 (pakjuny@naver.com)"}
+SEC_HEADERS = {"User-Agent": "GlobalBerkshireAudit/9.5 (pakjuny@naver.com)"}
 KST = timezone(timedelta(hours=9))
 NOW_DT = datetime.now(KST)
 NOW_KST = NOW_DT.strftime("%Y-%m-%d %H:%M:%S KST")
@@ -65,7 +65,7 @@ GEMINI_MODEL_CANDIDATES = [
 ]
 
 # ==============================================================================
-# 2. 마스터 유니버스 정의 (7대 매크로 · 코어/관찰 8 · 10권역 ETF · 8개국 업종대표주)
+# 2. 마스터 유니버스 정의 (매크로 7 · 코어/관찰 8 · 10권역 ETF · BI 2027 50종목)
 # ==============================================================================
 MACRO_SERIES = [
     {"code": "BAMLH0A0HYM2",   "name": "미 하이일드 스프레드 (OAS)",   "unit": "%p", "digits": 2},
@@ -101,54 +101,61 @@ REGION_ETFS = [
     {"region": "신흥-동남아 (ASEAN)", "ticker": "ASEA", "name": "Global X FTSE Southeast Asia"},
 ]
 
-GLOBAL_SECTOR_UNIVERSE = [
-    # 한국 (KR)
-    {"country": "KR", "sector": "반도체",        "name": "삼성전자",          "ticker": "005930.KS", "curr": "KRW"},
-    {"country": "KR", "sector": "전력기기·원전", "name": "HD현대일렉트릭",    "ticker": "267260.KS", "curr": "KRW"},
-    {"country": "KR", "sector": "기계·로봇",     "name": "레인보우로보틱스",  "ticker": "277810.KQ", "curr": "KRW"},
-    {"country": "KR", "sector": "조선·해양",     "name": "HD한국조선해양",    "ticker": "009540.KS", "curr": "KRW"},
-    {"country": "KR", "sector": "방위산업",      "name": "한화에어로스페이스","ticker": "012450.KS", "curr": "KRW"},
-    {"country": "KR", "sector": "자동차",        "name": "기아",              "ticker": "000270.KS", "curr": "KRW"},
-    # 미국 (US)
-    {"country": "US", "sector": "반도체",        "name": "NVIDIA",            "ticker": "NVDA",      "curr": "USD"},
-    {"country": "US", "sector": "AI·소프트웨어", "name": "Alphabet",          "ticker": "GOOGL",     "curr": "USD"},
-    {"country": "US", "sector": "에너지·정유",   "name": "Exxon Mobil",       "ticker": "XOM",       "curr": "USD"},
-    {"country": "US", "sector": "금융·은행",     "name": "JPMorgan Chase",    "ticker": "JPM",       "curr": "USD"},
-    {"country": "US", "sector": "헬스케어",      "name": "UnitedHealth",      "ticker": "UNH",       "curr": "USD"},
-    {"country": "US", "sector": "방위산업",      "name": "Lockheed Martin",   "ticker": "LMT",       "curr": "USD"},
-    # 일본 (JP)
-    {"country": "JP", "sector": "건설·인프라",   "name": "Taisei Corp",       "ticker": "1801.T",    "curr": "JPY"},
-    {"country": "JP", "sector": "해운·물류",     "name": "Nippon Yusen",      "ticker": "9101.T",    "curr": "JPY"},
-    {"country": "JP", "sector": "종합상사",      "name": "Mitsubishi Corp",   "ticker": "8058.T",    "curr": "JPY"},
-    {"country": "JP", "sector": "은행·금융지주", "name": "Mitsubishi UFJ",    "ticker": "8306.T",    "curr": "JPY"},
-    {"country": "JP", "sector": "기계·로봇",     "name": "FANUC",             "ticker": "6954.T",    "curr": "JPY"},
-    # 중국 본토 (CN)
-    {"country": "CN", "sector": "2차전지·배터리","name": "CATL",              "ticker": "300750.SZ", "curr": "CNY"},
-    {"country": "CN", "sector": "철강·비철금속", "name": "Zijin Mining",      "ticker": "601899.SS", "curr": "CNY"},
-    {"country": "CN", "sector": "조선·해양",     "name": "China CSSC",        "ticker": "600150.SS", "curr": "CNY"},
-    {"country": "CN", "sector": "음식료·필수소비","name": "Kweichow Moutai",  "ticker": "600519.SS", "curr": "CNY"},
-    {"country": "CN", "sector": "자동차",        "name": "BYD",               "ticker": "002594.SZ", "curr": "CNY"},
-    # 대만 (TW)
-    {"country": "TW", "sector": "건설·인프라",   "name": "Highwealth Const",  "ticker": "2542.TW",   "curr": "TWD"},
-    {"country": "TW", "sector": "인프라·리츠",   "name": "Farglory Land",     "ticker": "5522.TW",   "curr": "TWD"},
-    {"country": "TW", "sector": "AI·소프트웨어", "name": "Quanta Computer",   "ticker": "2382.TW",   "curr": "TWD"},
-    {"country": "TW", "sector": "반도체",        "name": "TSMC",              "ticker": "2330.TW",   "curr": "TWD"},
-    {"country": "TW", "sector": "화장품·뷰티",   "name": "Chlitina Holding",  "ticker": "4137.TW",   "curr": "TWD"},
-    # 홍콩 (HK)
-    {"country": "HK", "sector": "항공·여행",     "name": "Cathay Pacific",    "ticker": "0293.HK",   "curr": "HKD"},
-    {"country": "HK", "sector": "화학·정유",     "name": "CNOOC (HK)",        "ticker": "0883.HK",   "curr": "HKD"},
-    {"country": "HK", "sector": "음식료·필수소비","name": "China Res Beer",   "ticker": "0291.HK",   "curr": "HKD"},
-    {"country": "HK", "sector": "철강·비철금속", "name": "Zijin Mining (HK)", "ticker": "2899.HK",   "curr": "HKD"},
-    # 베트남 (VN)
-    {"country": "VN", "sector": "인프라·리츠",   "name": "Vinhomes",          "ticker": "VHM.VN",    "curr": "VND"},
-    {"country": "VN", "sector": "음식료·필수소비","name": "Vinamilk",         "ticker": "VNM.VN",    "curr": "VND"},
-    {"country": "VN", "sector": "조선·해양",     "name": "Hai An Transport",  "ticker": "HAH.VN",    "curr": "VND"},
-    {"country": "VN", "sector": "제지·포장",     "name": "Dong Hai Ben Tre",  "ticker": "DHC.VN",    "curr": "VND"},
-    {"country": "VN", "sector": "소매·유통",     "name": "Mobile World Inv",  "ticker": "MWG.VN",    "curr": "VND"},
-    # 인도 (IN)
-    {"country": "IN", "sector": "방위산업",      "name": "Hindustan Aero",    "ticker": "HAL.NS",    "curr": "INR"},
-    {"country": "IN", "sector": "은행·금융지주", "name": "HDFC Bank",         "ticker": "HDFCBANK.NS","curr": "INR"},
-    {"country": "IN", "sector": "IT·소프트웨어", "name": "Tata Consultancy",  "ticker": "TCS.NS",    "curr": "INR"},
+# 블룸버그 인텔리전스(BI) 선정 '2027년 주목할 기업 50곳'
+# priority_rank 1~7: 선별 핵심 7종목(최선순위), 8~50: 나머지 43개 기업 일괄 반영
+BI_2027_50_UNIVERSE = [
+    # --- [최선순위] 선별 핵심 7종목 (BI 지정 순위 반영) ---
+    {"priority_rank": 1,  "tier": "선별 Top7 (#1)", "bi_no": 23, "name": "HD현대중공업",       "bbg": "329180:KS", "ticker": "329180.KS", "country": "KR", "theme": "LNG선 수주·자체엔진 마진(+20% 원가우위)"},
+    {"priority_rank": 2,  "tier": "선별 Top7 (#2)", "bi_no": 7,  "name": "비야디 (BYD)",       "bbg": "1211:HK",   "ticker": "1211.HK",   "country": "HK", "theme": "해외 현지생산 확대·자동차 이익률 개선"},
+    {"priority_rank": 3,  "tier": "선별 Top7 (#3)", "bi_no": 30, "name": "미디어텍 (MediaTek)","bbg": "2454:TT",   "ticker": "2454.TW",   "country": "TW", "theme": "맞춤형 AI ASIC 매출·파운드리 마진 방어"},
+    {"priority_rank": 4,  "tier": "선별 Top7 (#4)", "bi_no": 35, "name": "nVent Electric",     "bbg": "NVT:US",    "ticker": "NVT",       "country": "US", "theme": "AI 데이터센터 액체냉각 3공장 가동(매출+31%)"},
+    {"priority_rank": 5,  "tier": "선별 Top7 (#5)", "bi_no": 43, "name": "쇼피파이 (Shopify)", "bbg": "SHOP:US",   "ticker": "SHOP",      "country": "US", "theme": "AI 쇼핑 에이전트 경유 GMV 확대(매출+26%)"},
+    {"priority_rank": 6,  "tier": "선별 Top7 (#6)", "bi_no": 46, "name": "스텁허브 (StubHub)", "bbg": "STUB:US",   "ticker": "STUB",      "country": "US", "theme": "AI 검색 확산에 따른 수수료 인하 압박 검증"},
+    {"priority_rank": 7,  "tier": "선별 Top7 (#7)", "bi_no": 50, "name": "바이킹 테라퓨틱스",  "bbg": "VKTX:US",   "ticker": "VKTX",      "country": "US", "theme": "비만치료제 VK2735 임상 3상 결과 발표"},
+    # --- [일반 관찰 43종목] BI 원문 번호순 일괄 반영 ---
+    {"priority_rank": 8,  "tier": "BI 50 관찰",     "bi_no": 1,  "name": "1&1",                "bbg": "1U1:GR",    "ticker": "1U1.DE",    "country": "DE", "theme": "독일 5G 네트워크 구축·통신 점유율 변곡점"},
+    {"priority_rank": 9,  "tier": "BI 50 관찰",     "bi_no": 2,  "name": "액센추어 (Accenture)","bbg": "ACN:US",   "ticker": "ACN",       "country": "US", "theme": "기업용 생성형 AI 컨설팅 수주 전환 속도"},
+    {"priority_rank": 10, "tier": "BI 50 관찰",     "bi_no": 3,  "name": "태국공항공사 (AOT)", "bbg": "AOT:TB",    "ticker": "AOT.BK",    "country": "TH", "theme": "동남아 항공 여객 회복 및 면세 수수료 재편"},
+    {"priority_rank": 11, "tier": "BI 50 관찰",     "bi_no": 4,  "name": "앱러빈 (AppLovin)",  "bbg": "APP:US",    "ticker": "APP",       "country": "US", "theme": "AI 광고 엔진 AXON의 이커머스 확장 지속성"},
+    {"priority_rank": 12, "tier": "BI 50 관찰",     "bi_no": 5,  "name": "벨웨이 (Bellway)",   "bbg": "BWY:LN",    "ticker": "BWY.L",     "country": "UK", "theme": "영국 금리 인하 사이클 주택 착공 회복"},
+    {"priority_rank": 13, "tier": "BI 50 관찰",     "bi_no": 6,  "name": "BNP파리바",          "bbg": "BNP:FP",    "ticker": "BNP.PA",    "country": "FR", "theme": "유럽 금리 정상화 속 IB·자사주 매입 여력"},
+    {"priority_rank": 14, "tier": "BI 50 관찰",     "bi_no": 8,  "name": "챔피언 홈스",        "bbg": "SKY:US",    "ticker": "SKY",       "country": "US", "theme": "미국 조립식 주택 수요 및 마진 방어력"},
+    {"priority_rank": 15, "tier": "BI 50 관찰",     "bi_no": 9,  "name": "차이나 가스 홀딩스", "bbg": "384:HK",    "ticker": "0384.HK",   "country": "HK", "theme": "중국 도시가스 판매량 및 현금흐름 개선"},
+    {"priority_rank": 16, "tier": "BI 50 관찰",     "bi_no": 10, "name": "디어앤컴퍼니 (Deere)","bbg": "DE:US",    "ticker": "DE",        "country": "US", "theme": "정밀농업 자율주행 구독 및 농기계 재고 사이클"},
+    {"priority_rank": 17, "tier": "BI 50 관찰",     "bi_no": 11, "name": "델타항공 (Delta)",   "bbg": "DAL:US",    "ticker": "DAL",       "country": "US", "theme": "프리미엄 좌석·로열티 카드 수익성 유지"},
+    {"priority_rank": 18, "tier": "BI 50 관찰",     "bi_no": 12, "name": "도이체 판트브리프방크","bbg": "PBB:GR",   "ticker": "PBB.DE",    "country": "DE", "theme": "유럽 상업용 부동산 익스포저 대손충당금 추이"},
+    {"priority_rank": 19, "tier": "BI 50 관찰",     "bi_no": 13, "name": "둥산정밀",           "bbg": "002384:CH", "ticker": "002384.SZ", "country": "CN", "theme": "AI 서버 PCB 및 글로벌 스마트폰 부품 점유율"},
+    {"priority_rank": 20, "tier": "BI 50 관찰",     "bi_no": 14, "name": "듀오링고 (Duolingo)","bbg": "DUOL:US",   "ticker": "DUOL",      "country": "US", "theme": "AI 기반 유료 구독자(Max) 전환 및 신규 과목 확장"},
+    {"priority_rank": 21, "tier": "BI 50 관찰",     "bi_no": 15, "name": "EDP 리뉴어블스",     "bbg": "EDPR:PL",   "ticker": "EDPR.LS",   "country": "PT", "theme": "글로벌 재생에너지 자산 매각 및 CAPEX 축소"},
+    {"priority_rank": 22, "tier": "BI 50 관찰",     "bi_no": 16, "name": "엔테인 (Entain)",    "bbg": "ENT:LN",    "ticker": "ENT.L",     "country": "UK", "theme": "북미 BetMGM 수익 전환 및 영국 온라인 규제 대응"},
+    {"priority_rank": 23, "tier": "BI 50 관찰",     "bi_no": 17, "name": "플루언스 에너지",    "bbg": "FLNC:US",   "ticker": "FLNC",      "country": "US", "theme": "AI 데이터센터 전력망 ESS 수주잔고 매출화"},
+    {"priority_rank": 24, "tier": "BI 50 관찰",     "bi_no": 18, "name": "포르툼 (Fortum)",    "bbg": "FORTUM:FH", "ticker": "FORTUM.HE", "country": "FI", "theme": "북유럽 전력가격 변동성과 무탄소 발전 수익"},
+    {"priority_rank": 25, "tier": "BI 50 관찰",     "bi_no": 19, "name": "FPT",                "bbg": "FPTVN19:TB","ticker": "FPT.VN",    "country": "VN", "theme": "베트남 IT 아웃소싱·AI 데이터센터 수주 성장"},
+    {"priority_rank": 26, "tier": "BI 50 관찰",     "bi_no": 20, "name": "글렌코어 (Glencore)","bbg": "GLEN:LN",   "ticker": "GLEN.L",    "country": "UK", "theme": "구리·코발트 공급 제약과 석탄 부문 현금창출"},
+    {"priority_rank": 27, "tier": "BI 50 관찰",     "bi_no": 21, "name": "고투 고젝 토코피디아","bbg": "GOTO:IJ",  "ticker": "GOTO.JK",   "country": "ID", "theme": "인도네시아 핀테크·모빌리티 EBITDA 흑자 안착"},
+    {"priority_rank": 28, "tier": "BI 50 관찰",     "bi_no": 22, "name": "한소제약 (Hansoh)",  "bbg": "3692:HK",   "ticker": "3692.HK",   "country": "HK", "theme": "글로벌 빅파마 ADC 기술수출 마일스톤 유입"},
+    {"priority_rank": 29, "tier": "BI 50 관찰",     "bi_no": 24, "name": "헬로프레시",         "bbg": "HFG:GR",    "ticker": "HFG.DE",    "country": "DE", "theme": "밀키트 역성장 방어 및 즉석식품(RTE) 마진 개선"},
+    {"priority_rank": 30, "tier": "BI 50 관찰",     "bi_no": 25, "name": "인튜이티브 서지컬",  "bbg": "ISRG:US",   "ticker": "ISRG",      "country": "US", "theme": "차세대 다빈치5(da Vinci 5) 수술로봇 설치 가속"},
+    {"priority_rank": 31, "tier": "BI 50 관찰",     "bi_no": 26, "name": "장시동업",           "bbg": "358:HK",    "ticker": "0358.HK",   "country": "HK", "theme": "전력망·AI발 구리 수요 증가에 따른 제련 마진"},
+    {"priority_rank": 32, "tier": "BI 50 관찰",     "bi_no": 27, "name": "차이나 진마오",      "bbg": "817:HK",    "ticker": "0817.HK",   "country": "HK", "theme": "중국 국유 부동산 개발사 유동성 및 분양 회복"},
+    {"priority_rank": 33, "tier": "BI 50 관찰",     "bi_no": 28, "name": "KBR",                "bbg": "KBR:US",    "ticker": "KBR",       "country": "US", "theme": "방산·우주 엔지니어링 및 암모니아·에너지 전환"},
+    {"priority_rank": 34, "tier": "BI 50 관찰",     "bi_no": 29, "name": "맥쿼리 그룹",        "bbg": "MQG:AU",    "ticker": "MQG.AX",    "country": "AU", "theme": "글로벌 인프라 자산운용 성과보수 및 원자재 트레이딩"},
+    {"priority_rank": 35, "tier": "BI 50 관찰",     "bi_no": 31, "name": "미드아메리카 아파트","bbg": "MAA:US",    "ticker": "MAA",       "country": "US", "theme": "미국 선벨트 지역 임대료 반등 및 신규 공급 둔화"},
+    {"priority_rank": 36, "tier": "BI 50 관찰",     "bi_no": 32, "name": "모자이크 (Mosaic)",  "bbg": "MOS:US",    "ticker": "MOS",       "country": "US", "theme": "인산염·칼륨 비료 가격 사이클 및 남미 수요"},
+    {"priority_rank": 37, "tier": "BI 50 관찰",     "bi_no": 33, "name": "문터스 (Munters)",   "bbg": "MTRS:SS",   "ticker": "MTRS.ST",   "country": "SE", "theme": "데이터센터 항온항습·냉각 시스템 수주잔고"},
+    {"priority_rank": 38, "tier": "BI 50 관찰",     "bi_no": 34, "name": "머피 오일",          "bbg": "MUR:US",    "ticker": "MUR",       "country": "US", "theme": "멕시코만·베트남 심해 유전 탐사 및 자사주 소각"},
+    {"priority_rank": 39, "tier": "BI 50 관찰",     "bi_no": 36, "name": "필립모리스 (PMI)",   "bbg": "PM:US",     "ticker": "PM",        "country": "US", "theme": "무연담배(ZYN·아이코스) 매출 비중 50% 돌파"},
+    {"priority_rank": 40, "tier": "BI 50 관찰",     "bi_no": 37, "name": "포르쉐 AG",          "bbg": "P911:GR",   "ticker": "P911.DE",   "country": "DE", "theme": "중국 럭셔리 수요 부진 방어 및 전동화 신차 효과"},
+    {"priority_rank": 41, "tier": "BI 50 관찰",     "bi_no": 38, "name": "PPL",                "bbg": "PPL:US",    "ticker": "PPL",       "country": "US", "theme": "펜실베이니아·켄터키 데이터센터 전력망 CAPEX"},
+    {"priority_rank": 42, "tier": "BI 50 관찰",     "bi_no": 39, "name": "프로그레시브 (PGR)", "bbg": "PGR:US",    "ticker": "PGR",       "country": "US", "theme": "미국 자동차보험 합산비율(Combined Ratio) 우위"},
+    {"priority_rank": 43, "tier": "BI 50 관찰",     "bi_no": 40, "name": "PSEG",               "bbg": "PEG:US",    "ticker": "PEG",       "country": "US", "theme": "원자력 발전 기반 AI 데이터센터 전력 장기계약"},
+    {"priority_rank": 44, "tier": "BI 50 관찰",     "bi_no": 41, "name": "라쿠텐 그룹",        "bbg": "4755:JP",   "ticker": "4755.T",    "country": "JP", "theme": "라쿠텐 모바일 가입자 1,000만 돌파·사채 차환"},
+    {"priority_rank": 45, "tier": "BI 50 관찰",     "bi_no": 42, "name": "SAP",                "bbg": "SAP:GR",    "ticker": "SAP.DE",    "country": "DE", "theme": "클라우드 ERP(S/4HANA) 전환 및 Joule AI 수익화"},
+    {"priority_rank": 46, "tier": "BI 50 관찰",     "bi_no": 44, "name": "시그에너지",         "bbg": "6656:HK",   "ticker": "6656.HK",   "country": "HK", "theme": "분산형 에너지저장장치(ESS) 해외 수출 성장"},
+    {"priority_rank": 47, "tier": "BI 50 관찰",     "bi_no": 45, "name": "스냅 (Snap)",        "bbg": "SNAP:US",   "ticker": "SNAP",      "country": "US", "theme": "직접반응형(DR) 광고 및 Snapchat+ 구독 수익"},
+    {"priority_rank": 48, "tier": "BI 50 관찰",     "bi_no": 47, "name": "도요타자동차",       "bbg": "7203:JP",   "ticker": "7203.T",    "country": "JP", "theme": "하이브리드(HEV) 글로벌 고마진 및 자사주 매입"},
+    {"priority_rank": 49, "tier": "BI 50 관찰",     "bi_no": 48, "name": "TPG",                "bbg": "TPG:US",    "ticker": "TPG",       "country": "US", "theme": "사모신용(Private Credit) AUM 확대 및 성과보수"},
+    {"priority_rank": 50, "tier": "BI 50 관찰",     "bi_no": 49, "name": "벤처 글로벌",        "bbg": "VG:US",     "ticker": "VG",        "country": "US", "theme": "미국 LNG 액화 플랜트 상업가동 및 장기계약"},
 ]
 
 POSITIVE_TRIGGERS = ("배당", "공개매수", "소각", "자기주식", "기업가치제고", "대량보유", "최대주주변경", "단일판매")
@@ -168,7 +175,7 @@ def get_session():
     if sess is None:
         sess = requests.Session()
         retry = Retry(total=2, backoff_factor=0.4, status_forcelist=[429, 500, 502, 503, 504])
-        adapter = HTTPAdapter(max_retries=retry, pool_connections=12, pool_maxsize=12)
+        adapter = HTTPAdapter(max_retries=retry, pool_connections=16, pool_maxsize=16)
         sess.mount("https://", adapter)
         sess.mount("http://", adapter)
         _thread_local.session = sess
@@ -216,10 +223,123 @@ def load_dividend_watchlist(filepath="dividend_growth_watchlist.json"):
         if isinstance(data, dict):
             items = data.get("stocks") or data.get("watchlist") or []
             if items:
-                return items, data.get("schema_version", "2.0")
+                return items, data.get("schema_version", "3.0")
         if isinstance(data, list) and data:
-            return data, "list"
+            return data, "3.0"
     raise FileNotFoundError(f"워치리스트 파일을 찾을 수 없거나 비어 있습니다: {filepath}")
+
+def calc_unified_30_score(
+    per=None,
+    pbr=None,
+    div_yield_pct=None,
+    roe_pct=None,
+    rev_growth_pct=None,
+    earn_growth_pct=None,
+    ret_6m_pct=None,
+    bonus_div_pt=0.0,
+    has_red_flag=False,
+):
+    """
+    [통일 30점 만점 평가 엔진]
+    1) 가치주 관점 (10.0점): PBR(5.0점) + PER(5.0점)
+    2) 배당주 관점 (10.0점): 배당수익률(8.0점) + 배당/주주환원 가산(2.0점)
+    3) 성장주 관점 (10.0점): ROE(5.0점) + 매출·이익 성장률 및 6M 모멘텀(5.0점)
+    """
+    # 1. 가치주 관점 (10점)
+    if pbr is not None and pbr > 0:
+        if pbr <= 0.45:
+            s_pbr = 5.0
+        elif pbr <= 0.75:
+            s_pbr = 4.3
+        elif pbr <= 1.20:
+            s_pbr = 3.5
+        elif pbr <= 2.20:
+            s_pbr = 2.5
+        elif pbr <= 4.00:
+            s_pbr = 1.4
+        else:
+            s_pbr = 0.5
+    else:
+        s_pbr = 0.0
+
+    if per is not None and per > 0:
+        if per <= 7.0:
+            s_per = 5.0
+        elif per <= 11.0:
+            s_per = 4.2
+        elif per <= 15.0:
+            s_per = 3.4
+        elif per <= 22.0:
+            s_per = 2.4
+        elif per <= 32.0:
+            s_per = 1.2
+        else:
+            s_per = 0.4
+    else:
+        s_per = 0.0
+    val_score = round(min(10.0, s_pbr + s_per), 1)
+
+    # 2. 배당주 관점 (10점)
+    dy = div_yield_pct if (div_yield_pct is not None and div_yield_pct > 0) else 0.0
+    s_dy = min(8.0, dy * 1.15)
+    s_div_extra = min(2.0, max(0.0, bonus_div_pt))
+    if has_red_flag:
+        s_div_extra = max(0.0, s_div_extra - 2.0)
+    div_score = round(min(10.0, s_dy + s_div_extra), 1)
+
+    # 3. 성장주 관점 (10점)
+    if roe_pct is not None and roe_pct > 0:
+        if roe_pct >= 20.0:
+            s_roe = 5.0
+        elif roe_pct >= 15.0:
+            s_roe = 4.2
+        elif roe_pct >= 10.0:
+            s_roe = 3.2
+        elif roe_pct >= 5.0:
+            s_roe = 2.0
+        else:
+            s_roe = 1.0
+    else:
+        s_roe = 0.0
+
+    growth_candidates = []
+    if rev_growth_pct is not None:
+        growth_candidates.append(rev_growth_pct)
+    if earn_growth_pct is not None:
+        growth_candidates.append(earn_growth_pct)
+
+    if growth_candidates:
+        g_rate = max(growth_candidates)
+        if g_rate >= 25.0:
+            s_g = 5.0
+        elif g_rate >= 15.0:
+            s_g = 4.0
+        elif g_rate >= 8.0:
+            s_g = 3.0
+        elif g_rate >= 0.0:
+            s_g = 2.0
+        else:
+            s_g = 0.8
+    elif ret_6m_pct is not None:
+        if ret_6m_pct >= 20.0:
+            s_g = 4.2
+        elif ret_6m_pct >= 5.0:
+            s_g = 3.2
+        elif ret_6m_pct >= -10.0:
+            s_g = 2.2
+        else:
+            s_g = 1.2
+    else:
+        s_g = 1.5
+    gro_score = round(min(10.0, s_roe + s_g), 1)
+
+    total_score = round(val_score + div_score + gro_score, 1)
+    return {
+        "val_10": val_score,
+        "div_10": div_score,
+        "gro_10": gro_score,
+        "total_30": total_score,
+    }
 
 # ==============================================================================
 # 4. FRED 7대 거시지표 수집 및 기관 국면·액션 시그널 진단
@@ -409,9 +529,10 @@ def fetch_yf_metrics(yf_ticker, is_etf=False):
             return dict(_YF_MEM_CACHE[cache_key])
 
     out = {
-        "price": None, "chg_1d_pct": None, "ret_1w_pct": None, "ret_1m_pct": None,
-        "ret_6m_pct": None, "ret_1y_pct": None, "per": None, "pbr": None,
-        "roe_pct": None, "div_yield_pct": None
+        "price": None, "currency": "", "chg_1d_pct": None, "ret_1w_pct": None,
+        "ret_1m_pct": None, "ret_6m_pct": None, "ret_1y_pct": None,
+        "per": None, "pbr": None, "roe_pct": None, "div_yield_pct": None,
+        "rev_growth_pct": None, "earn_growth_pct": None, "target_upside_pct": None
     }
     try:
         tk = yf.Ticker(yf_ticker)
@@ -432,11 +553,12 @@ def fetch_yf_metrics(yf_ticker, is_etf=False):
                 out["ret_1y_pct"] = safe_round((closes.iloc[-1] / closes.iloc[0] - 1) * 100, 2)
 
         inf = tk.info or {}
+        out["currency"] = str(inf.get("currency") or "").upper()
         if out["price"] is None:
             out["price"] = safe_round(inf.get("currentPrice") or inf.get("regularMarketPrice") or inf.get("previousClose"), 2)
 
-        pe = safe_round(inf.get("trailingPE"), 2)
-        if pe and 0 < pe < 150:
+        pe = safe_round(inf.get("trailingPE") or inf.get("forwardPE"), 2)
+        if pe and 0 < pe < 180:
             out["per"] = pe
 
         if not is_etf:
@@ -446,8 +568,19 @@ def fetch_yf_metrics(yf_ticker, is_etf=False):
             roe = inf.get("returnOnEquity")
             if roe is not None:
                 roe_val = safe_round(float(roe) * 100, 1)
-                if roe_val is not None and -85.0 <= roe_val <= 85.0:
+                if roe_val is not None and -99.0 <= roe_val <= 99.0:
                     out["roe_pct"] = roe_val
+
+            rg = inf.get("revenueGrowth")
+            if rg is not None:
+                out["rev_growth_pct"] = safe_round(float(rg) * 100, 1)
+            eg = inf.get("earningsGrowth") or inf.get("earningsQuarterlyGrowth")
+            if eg is not None:
+                out["earn_growth_pct"] = safe_round(float(eg) * 100, 1)
+
+            t_mean = inf.get("targetMeanPrice")
+            if t_mean and out["price"] and out["price"] > 0:
+                out["target_upside_pct"] = safe_round((float(t_mean) / float(out["price"]) - 1) * 100, 1)
 
         cand_dy = None
         div_rate = inf.get("dividendRate")
@@ -599,7 +732,7 @@ def fetch_dart_disclosures(corp_code, bgn_de=D30_STR, page_count=15):
     return items
 
 # ==============================================================================
-# 6. 코어·관찰 8종목 + 글로벌 10권역 ETF·8개국 업종 로테이션 + 배당/우선주 + 한·미 레이더
+# 6. 코어·관찰 8종목 + 10권역 ETF + BI 2027 50종목 일괄 + 배당성장 전체 + 한·미 레이더
 # ==============================================================================
 def collect_core_and_watch(code_to_corp):
     def _fetch_core_watch(item):
@@ -692,85 +825,78 @@ def collect_region_etfs():
     with ThreadPoolExecutor(max_workers=6) as ex:
         return list(ex.map(_fetch_region_etf, REGION_ETFS))
 
-def collect_global_sector_and_gems():
-    """8개국 업종 로테이션(1M) 진단 및 업종별 대표 가치우량주 Top 12 선별 + 액션 시그널 부여"""
-    def _fetch_one(item):
-        m = fetch_yf_metrics(item["ticker"])
-        per, pbr, roe, dy = m["per"], m["pbr"], m["roe_pct"], m["div_yield_pct"]
-        s_per = max(0.0, min(10.0, (20.0 - per) * 0.7)) if (per and 0 < per <= 20.0) else 2.0
-        s_roe = max(0.0, min(10.0, roe * 0.35)) if (roe and roe > 0) else 2.0
-        s_div = max(0.0, min(6.0, dy * 0.85)) if (dy and dy > 0) else 1.0
-        s_pbr = 4.0 if (pbr and pbr <= 1.2) else (2.5 if (pbr and pbr <= 2.5) else 1.0)
-        alpha = round(s_per + s_roe + s_div + s_pbr, 2)
+def collect_bi_2027_all50():
+    """
+    BI 2027 선정 50개 전 종목 일괄 수집 및 30점 만점(가치10+배당10+성장10) 평가
+    - 선별 7종목(priority_rank 1~7)을 최선순위로 고정 배치하고, 나머지 43종목은 총점순 정렬
+    """
+    def _eval_bi_item(item):
+        tkr = item["ticker"]
+        m = fetch_yf_metrics(tkr, is_etf=False)
+        if tkr.endswith(".KS") or tkr.endswith(".KQ"):
+            kr_code = tkr.split(".")[0]
+            rt = fetch_kr_realtime(kr_code)
+            if rt["price"]:
+                m["price"] = rt["price"]
+            if rt["chg_pct"] is not None:
+                m["chg_1d_pct"] = rt["chg_pct"]
+            if rt["per"]:
+                m["per"] = rt["per"]
+            if rt["pbr"]:
+                m["pbr"] = rt["pbr"]
+            if rt["div_yield"] is not None:
+                m["div_yield_pct"] = rt["div_yield"]
 
-        if alpha >= 19.0 and (per is not None and per <= 13.0) and (roe is not None and roe >= 12.0):
+        is_top7 = item["priority_rank"] <= 7
+        bonus_pt = 1.5 if is_top7 else 0.5
+        sc = calc_unified_30_score(
+            per=m["per"],
+            pbr=m["pbr"],
+            div_yield_pct=m["div_yield_pct"],
+            roe_pct=m["roe_pct"],
+            rev_growth_pct=m["rev_growth_pct"],
+            earn_growth_pct=m["earn_growth_pct"],
+            ret_6m_pct=m["ret_6m_pct"],
+            bonus_div_pt=bonus_pt,
+        )
+
+        tot = sc["total_30"]
+        per = m["per"]
+        roe = m["roe_pct"]
+        r6m = m["ret_6m_pct"]
+
+        if tot >= 18.0:
+            signal = "STRONG_BUY"
+        elif tot >= 14.0 and (r6m is not None and r6m <= -15.0):
             signal = "ACCUMULATE"
-        elif alpha >= 15.0:
-            signal = "WATCH_ENTRY"
+        elif tot >= 13.0 and (roe is not None and roe >= 14.0):
+            signal = "BUY_ON_DIP"
+        elif per is None or (roe is not None and roe < 0):
+            signal = "EVENT_CAUTION"
         else:
-            signal = "HOLD_WATCH"
+            signal = "WATCH_HOLD"
 
         return {
             **item,
-            "price": m["price"],
-            "ret_1m_pct": m["ret_1m_pct"],
-            "per": per,
-            "pbr": pbr,
-            "roe_pct": roe,
-            "div_yield_pct": dy,
-            "alpha_score": alpha,
+            **m,
+            "val_10": sc["val_10"],
+            "div_10": sc["div_10"],
+            "gro_10": sc["gro_10"],
+            "total_30": tot,
             "signal": signal,
         }
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        rows = list(ex.map(_fetch_one, GLOBAL_SECTOR_UNIVERSE))
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        results = list(ex.map(_eval_bi_item, BI_2027_50_UNIVERSE))
 
-    sec_map = {}
-    for r in rows:
-        if r["ret_1m_pct"] is not None:
-            sec_map.setdefault(r["sector"], []).append(r)
-
-    sector_perf = []
-    for sec, items in sec_map.items():
-        avg_1m = safe_round(sum(x["ret_1m_pct"] for x in items) / len(items), 2)
-        leader = max(items, key=lambda x: x["ret_1m_pct"])
-        sector_perf.append({
-            "sector": sec,
-            "avg_1m_pct": avg_1m,
-            "leader_country": leader["country"],
-            "leader_name": leader["name"],
-            "leader_ret_1m": leader["ret_1m_pct"],
-        })
-    sector_perf.sort(key=lambda x: x["avg_1m_pct"], reverse=True)
-    top5_sectors = sector_perf[:5]
-    bottom3_sectors = sorted(sector_perf[-3:], key=lambda x: x["avg_1m_pct"]) if len(sector_perf) >= 3 else []
-
-    valid_gems = [r for r in rows if r["price"] is not None and r["per"] is not None and r["roe_pct"] is not None]
-    valid_gems.sort(key=lambda x: x["alpha_score"], reverse=True)
-
-    selected = []
-    seen_tkrs = set()
-    for req_country in ("JP", "US", "CN"):
-        for g in valid_gems:
-            if g["country"] == req_country and g["ticker"] not in seen_tkrs:
-                selected.append(g)
-                seen_tkrs.add(g["ticker"])
-                break
-    for g in valid_gems:
-        if len(selected) >= 12:
-            break
-        if g["ticker"] not in seen_tkrs:
-            selected.append(g)
-            seen_tkrs.add(g["ticker"])
-
-    selected.sort(key=lambda x: x["alpha_score"], reverse=True)
-    return {
-        "top5_sectors": top5_sectors,
-        "bottom3_sectors": bottom3_sectors,
-        "gems_top12": selected,
-    }
+    top7_list = sorted([r for r in results if r["priority_rank"] <= 7], key=lambda x: x["priority_rank"])
+    rest43_list = sorted([r for r in results if r["priority_rank"] > 7], key=lambda x: (-x["total_30"], x["bi_no"]))
+    return top7_list + rest43_list
 
 def build_dividend_and_pref_analysis(watchlist, code_to_corp):
+    """
+    배당성장 유니버스 80여 개 종목 일체 별도 절삭 없이 전수 30점 만점(가치10+배당10+성장10) 점수화
+    """
     kr_yf_map = {}
     for it in watchlist:
         if it["market"] == "KR":
@@ -791,13 +917,13 @@ def build_dividend_and_pref_analysis(watchlist, code_to_corp):
         disc = fetch_dart_disclosures(corp_code, bgn_de=D30_STR, page_count=8)
         return sc, rt, yf_m, fin, disc
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=10) as ex:
         for sc, rt, yf_m, fin, disc in ex.map(_fetch_kr_div, kr_yf_map.keys()):
             kr_cache[sc] = {"rt": rt, "yf": yf_m, "fin": fin, "disc": disc}
 
     non_kr = [it for it in watchlist if it["market"] != "KR"]
     global_cache = {}
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=10) as ex:
         futs = {ex.submit(fetch_yf_metrics, it.get("yf_ticker") or it["ticker"]): it["ticker"] for it in non_kr}
         for fut in as_completed(futs):
             global_cache[futs[fut]] = fut.result()
@@ -844,6 +970,8 @@ def build_dividend_and_pref_analysis(watchlist, code_to_corp):
                     "opm_pct": pfin.get("opm_pct"),
                     "debt_ratio_pct": pfin.get("debt_ratio_pct"),
                     "div_yield_pct": prt.get("div_yield") if prt.get("div_yield") is not None else pyf.get("div_yield_pct"),
+                    "rev_growth_pct": pyf.get("rev_growth_pct"),
+                    "earn_growth_pct": pyf.get("earn_growth_pct"),
                 }
                 grp["disclosures_30d"] = pb.get("disc", [])[:3]
 
@@ -858,10 +986,10 @@ def build_dividend_and_pref_analysis(watchlist, code_to_corp):
                 dy_sprd = safe_round(p_dy - c_dy, 2) if (p_dy is not None and c_dy is not None) else None
                 bonus = 0.0
                 if dy_sprd and dy_sprd > 0:
-                    bonus += dy_sprd * 2.5
+                    bonus += min(1.2, dy_sprd * 0.4)
                 if disc_pct and disc_pct > 0:
-                    bonus += disc_pct * 0.06
-                bonus = min(10.0, round(bonus, 1))
+                    bonus += min(0.8, disc_pct * 0.015)
+                bonus = round(min(2.0, bonus), 2)
                 grp["preferred_variants"].append({
                     "ticker": tkr, "name": it["name"], "div_yield_pct": p_dy,
                     "discount_pct": disc_pct, "dy_spread_pct": dy_sprd, "bonus": bonus
@@ -884,63 +1012,65 @@ def build_dividend_and_pref_analysis(watchlist, code_to_corp):
     scored = []
     for p_tkr, g in grouped.items():
         cm = g["common_metrics"]
-        pbr, per, dy, roe = cm.get("pbr"), cm.get("per"), cm.get("div_yield_pct"), cm.get("roe_pct")
+        pbr = cm.get("pbr")
+        per = cm.get("per")
+        dy = cm.get("div_yield_pct")
+        roe = cm.get("roe_pct")
         debt = cm.get("debt_ratio_pct")
         prof = g.get("eval_profile", "")
 
-        if prof in ("FINANCIAL", "HOLDCO_ASSET"):
-            s_pbr = 22.0 if (pbr and pbr <= 0.35) else (19.0 if (pbr and pbr <= 0.50) else (15.0 if (pbr and pbr <= 0.75) else (10.0 if (pbr and pbr <= 1.00) else 5.0)))
-            s_per = 15.0 if (per and per <= 6.0) else (12.0 if (per and per <= 9.0) else (9.0 if (per and per <= 13.0) else (6.0 if (per and per <= 18.0) else 3.0)))
-            s_div = min(40.0, round(dy * 4.2, 1)) if (dy and dy > 0) else 5.0
-            s_roe = min(23.0, round(roe * 1.4, 1)) if (roe and roe > 0) else 12.0
-        elif prof == "US_DIV_GROWTH":
-            s_pbr = 15.0 if (pbr and pbr <= 1.50) else (12.0 if (pbr and pbr <= 3.00) else (9.0 if (pbr and pbr <= 6.00) else 6.0))
-            s_per = 18.0 if (per and per <= 12.0) else (15.0 if (per and per <= 16.0) else (11.0 if (per and per <= 22.0) else 6.0))
-            s_div = min(42.0, round(dy * 5.2, 1)) if (dy and dy > 0) else 5.0
-            s_roe = min(25.0, round(roe * 1.0, 1)) if (roe and roe > 0) else 12.5
-        else:
-            s_pbr = 20.0 if (pbr and pbr <= 0.35) else (17.0 if (pbr and pbr <= 0.50) else (14.0 if (pbr and pbr <= 0.80) else (10.0 if (pbr and pbr <= 1.20) else 5.0)))
-            s_per = 15.0 if (per and per <= 6.0) else (12.0 if (per and per <= 10.0) else (9.0 if (per and per <= 15.0) else (6.0 if (per and per <= 22.0) else 3.0)))
-            s_div = min(40.0, round(dy * 4.2, 1)) if (dy and dy > 0) else 5.0
-            s_roe = min(25.0, round(roe * 1.2, 1)) if (roe and roe > 0) else 12.5
-
         has_rf = False
+        has_pos_disc = False
         for d in g["disclosures_30d"]:
             if d.get("is_today"):
                 g["flags"].append(f"금일공시:{d['title']}")
+            if d.get("is_trigger"):
+                has_pos_disc = True
             if d.get("is_red_flag"):
                 has_rf = True
                 g["flags"].append(f"RedFlag:{d['title']}")
 
-        rf_penalty = -5.0 if has_rf else 0.0
-        base_score = round(max(0.0, s_pbr + s_per + s_div + s_roe + rf_penalty), 1)
         pref_bonus = max([pv["bonus"] for pv in g["preferred_variants"]], default=0.0)
+        extra_div_pt = pref_bonus + (0.8 if has_pos_disc else 0.3)
+
+        sc = calc_unified_30_score(
+            per=per,
+            pbr=pbr,
+            div_yield_pct=dy,
+            roe_pct=roe,
+            rev_growth_pct=cm.get("rev_growth_pct"),
+            earn_growth_pct=cm.get("earn_growth_pct"),
+            ret_6m_pct=cm.get("ret_6m_pct"),
+            bonus_div_pt=extra_div_pt,
+            has_red_flag=has_rf,
+        )
 
         if g["is_held"]:
             g["flags"].append("코어·관찰보유")
         if pref_bonus > 0:
             g["flags"].append(f"우선주우위(+{pref_bonus}점)")
 
-        final_sc = round(base_score + pref_bonus, 1)
-        g["base_score"] = base_score
-        g["pref_bonus"] = pref_bonus
-        g["final_score"] = final_sc
-        g["score_30"] = round(final_sc * 0.3, 1)
+        g["val_10"] = sc["val_10"]
+        g["div_10"] = sc["div_10"]
+        g["gro_10"] = sc["gro_10"]
+        g["total_30"] = sc["total_30"]
         g["flags"] = list(dict.fromkeys(g["flags"]))
 
-        # 배당성장 유니버스 액션 시그널 부여
+        tot = sc["total_30"]
         if has_rf or (prof != "FINANCIAL" and debt is not None and debt >= 180.0):
             g["signal"] = "FINANCIAL_CAUTION"
-        elif final_sc >= 78.0:
+        elif tot >= 21.0:
             g["signal"] = "ACCUMULATE"
-        elif g["is_held"] or final_sc >= 68.0:
+        elif g["is_held"] or tot >= 17.5:
             g["signal"] = "STRONG_HOLD"
-        else:
+        elif tot >= 14.0:
             g["signal"] = "WATCH_ENTRY"
+        else:
+            g["signal"] = "WATCH"
 
         scored.append(g)
 
-    scored.sort(key=lambda x: x["final_score"], reverse=True)
+    scored.sort(key=lambda x: x["total_30"], reverse=True)
 
     os.makedirs(REPORT_DIR, exist_ok=True)
     hist_path = os.path.join(REPORT_DIR, "rank_history.json")
@@ -970,7 +1100,8 @@ def build_dividend_and_pref_analysis(watchlist, code_to_corp):
             pass
 
     pref_spread_list.sort(key=lambda x: (x["discount_pct"] or 0), reverse=True)
-    return scored[:15], pref_spread_list[:8], len(watchlist), len(grouped)
+    # 별도 절삭 없이 전체 80여 개 종목 일체 반환
+    return scored, pref_spread_list, len(watchlist), len(grouped)
 
 def scan_kr_new_radar(excluded_codes, code_to_corp):
     radar_map = {}
@@ -1100,14 +1231,14 @@ def generate_guru_synthesis(payload):
         "us_radar_comments": {},
         "guru_verdict": {
             "buffett": "거시 변동성이 확대될수록 무차입 순현금과 배당기준일 공시가 확인된 저PBR 코어 자산을 하단에서 분할 매수하는 안전마진 원칙이 유효합니다.",
-            "munger": "단순 고배당 숫자에만 현혹되지 말고 영업이익률과 부채비율을 반드시 검증해야 합니다. 영업적자나 과다부채 종목은 즉각 걸러내고 우량주 할인 구간만 취하십시오.",
+            "munger": "단순 고배당이나 테마성 BI 종목 숫자에만 현혹되지 말고 영업이익률·부채비율·실제 수익 전환 여부를 반드시 검증해야 합니다.",
             "duan_yongping": "주가의 단기 소음보다 기업이 벌어들이는 현금흐름과 자사주 소각·배당 등 본분(本分)에 충실한 자본 배분 공시에 집중해야 합니다.",
-            "li_lu": "아시아 주요국의 저PER·고ROE 가치우량주와 보통주 대비 40~60%대 초과할인이 발생한 우선주 괴리율 축소 구간에서 높은 복리 수익 기회를 포착할 수 있습니다."
+            "li_lu": "BI 2027 최선순위 7종목 중 실적·가치 겸비 종목과 배당성장 전 종목 30점 만점 상위권 및 초과할인 우선주 스프레드에서 복리 기회를 포착할 수 있습니다."
         },
         "chief_auditor_orders": [
             "1. 코어 자산 집행 원칙: ACCUMULATE 시그널이 부여된 저PBR·고수익 코어 핵심주에 대해 목표 비중 밴드 상단 범위 내에서 분할 매수를 집행할 것.",
-            "2. 부실 의심 종목 편입 절대 금지: 영업이익 적자 또는 부채비율 150% 초과로 FINANCIAL_CAUTION이 발령된 종목은 배당률과 무관하게 편입을 엄격히 차단할 것.",
-            "3. 글로벌 업종·우선주·신규 공시 후속 감사: 아시아 가치우량주 Top 12, 초과할인 우선주 스프레드, 신규 주주가치 공시 포착 종목의 후속 공시 이행 여부를 일일 단위로 추적할 것."
+            "2. BI 2027 50종목 및 배당성장 전수 검증 원칙: 가치(10)·배당(10)·성장(10) 30점 만점 기준 상위권과 BI 선별 Top 7의 분기 공시 변곡점을 추적할 것.",
+            "3. 부실 의심 종목 편입 절대 금지: 영업이익 적자 또는 부채비율 150% 초과로 FINANCIAL_CAUTION이 발령된 종목은 편입을 엄격히 차단할 것."
         ]
     }
     if not GEMINI_API_KEY:
@@ -1124,16 +1255,22 @@ def generate_guru_synthesis(payload):
             }
             for c in payload["core_and_watch_8"]
         ],
-        "global_gems_top6": payload["global_sector_analysis"]["gems_top12"][:6],
-        "dividend_top5": [
+        "bi_top7": [
             {
-                "ticker": d["parent_ticker"], "name": d["parent_name"], "score": d["final_score"],
-                "signal": d["signal"], "dy": d["common_metrics"].get("div_yield_pct"),
-                "roe": d["common_metrics"].get("roe_pct"), "debt": d["common_metrics"].get("debt_ratio_pct")
+                "rank": b["priority_rank"], "name": b["name"], "ticker": b["ticker"],
+                "val_10": b["val_10"], "div_10": b["div_10"], "gro_10": b["gro_10"],
+                "total_30": b["total_30"], "signal": b["signal"]
             }
-            for d in payload["dividend_top15"][:5]
+            for b in payload["bi_2027_50"][:7]
         ],
-        "pref_top4": payload["preferred_top8"][:4],
+        "dividend_top8": [
+            {
+                "ticker": d["parent_ticker"], "name": d["parent_name"],
+                "val_10": d["val_10"], "div_10": d["div_10"], "gro_10": d["gro_10"],
+                "total_30": d["total_30"], "signal": d["signal"]
+            }
+            for d in payload["dividend_all"][:8]
+        ],
         "kr_radar": [
             {
                 "ticker": k["ticker"], "name": k["name"], "signal": k["signal"],
@@ -1174,12 +1311,12 @@ def generate_guru_synthesis(payload):
     "buffett": "워렌 버핏 관점의 거시·코어 자산 안전마진 및 현금창출력 총평 (2~3문장, 실제 종목·수치 인용)",
     "munger": "찰리 멍거 관점의 회계 품질·부채·영업이익률 리스크 필터링 총평 (2~3문장, 실제 종목·수치 인용)",
     "duan_yongping": "단융핑 관점의 본분(本分)·주주환원 공시(소각·배당) 실행력 총평 (2~3문장, 실제 종목·수치 인용)",
-    "li_lu": "리루 관점의 글로벌 8개국 가치우량주 및 우선주 초과할인 복리 기회 총평 (2~3문장, 실제 종목·수치 인용)"
+    "li_lu": "리루 관점의 BI 2027 최선순위 7종목 및 배당성장 전수 30점 만점 상위 복리 기회 총평 (2~3문장, 실제 종목·수치 인용)"
   }},
   "chief_auditor_orders": [
     "1. 코어 자산 집행 원칙: (구체적 실행 지침 1~2문장)",
-    "2. 부실 의심 종목 편입 절대 금지: (구체적 차단 기준 및 대상 1~2문장)",
-    "3. 글로벌 가치주·우선주·신규 공시 추적 지시: (후속 감사 명령 1~2문장)"
+    "2. BI 2027 50종목 및 배당성장 전수 감사 원칙: (가치10·배당10·성장10 기준 실행 지침 1~2문장)",
+    "3. 부실 의심 종목 편입 절대 금지 및 공시 추적: (구체적 차단 기준 및 후속 감사 명령 1~2문장)"
   ]
 }}
 """
@@ -1209,9 +1346,9 @@ def build_reports(payload, guru_data):
     macro = payload["macro"]
     core_watch = payload["core_and_watch_8"]
     region_etfs = payload["region_etfs_10"]
-    sec_analysis = payload["global_sector_analysis"]
-    div_top15 = payload["dividend_top15"]
-    pref_top8 = payload["preferred_top8"]
+    bi_50 = payload["bi_2027_50"]
+    div_all = payload["dividend_all"]
+    pref_all = payload["preferred_all"]
     kr_radar = payload["new_radar"]["kr"]
     us_radar = payload["new_radar"]["us"]
 
@@ -1223,15 +1360,16 @@ def build_reports(payload, guru_data):
 
     acc_cores = [f"{c['name']}({c['ticker']})" for c in core_watch if "코어" in c["group"] and c["signal"] in ("ACCUMULATE", "STRONG_HOLD")]
     caution_watch = [f"{c['name']}({c['ticker']})" for c in core_watch if c["signal"] == "FINANCIAL_CAUTION"]
-    top_div = div_top15[0] if div_top15 else None
-    top_pref = pref_top8[0] if pref_top8 else None
-    top_gem = sec_analysis["gems_top12"][0] if sec_analysis["gems_top12"] else None
+    top_bi = bi_50[0] if bi_50 else None
+    top_div = div_all[0] if div_all else None
+    top_pref = pref_all[0] if pref_all else None
     top_kr = kr_radar[0] if kr_radar else None
 
     md = [
-        "# 📊 AI Berkshire 글로벌 투자·공시 정밀 감사 브리핑 (v9.0 통합 완결판)",
+        "# 📊 AI Berkshire 글로벌 투자·공시 정밀 감사 브리핑 (v9.5 전수평가 완결판)",
         f"- **기준 시각:** {NOW_KST} | **감사 기준:** OpenDART · FRED · Yahoo Finance 실측 원장 | **거시 국면:** **{macro['regime']}**",
-        "- **5색 시맨틱 범례:** `파랑(핵심종목·티커·원문링크·수치)` | `초록(ACCUMULATE·STRONG_HOLD·OVERWEIGHT·NORMAL_FLOW)` | `빨강(FINANCIAL_CAUTION·RedFlag·STRESS_ALERT)` | `보라(WATCH_ENTRY·NEUTRAL_HOLD·구루판결)` | `검정(일반데이터)`",
+        "- **통일 30점 만점 기준:** `가치주 관점(10점: PBR·PER)` + `배당주 관점(10점: 배당률·환원)` + `성장주 관점(10점: ROE·이익/매출성장)` = **총점 30점**",
+        "- **5색 시맨틱 범례:** `파랑(핵심종목·티커·원문링크·수치)` | `초록(STRONG_BUY·ACCUMULATE·STRONG_HOLD·OVERWEIGHT)` | `빨강(FINANCIAL_CAUTION·EVENT_CAUTION·RedFlag)` | `보라(BUY_ON_DIP·WATCH_ENTRY·구루판결)` | `검정(일반데이터)`",
         "",
         "## 0. [5초 요약] AI Berkshire 핵심 감사 대시보드",
         "| 구분 | 주요 진단 수치 및 감사 상태 | 액션 시그널 | 핵심 감사관 요약 의견 |",
@@ -1239,8 +1377,8 @@ def build_reports(payload, guru_data):
         f"| **거시 환경 (Macro 7)** | **{macro['regime']}** (Degraded: {macro['degraded_count']}개) | **{macro['regime'].split()[0]}** | VIX·하이일드 스프레드·실질금리 종합 진단 기반 선별적 가치배분 유지 |",
         f"| **Track A (코어 포트폴리오)** | {', '.join(acc_cores[:2]) if acc_cores else '코어 4종목 밴드 점검'} | **ACCUMULATE** | 배당기준일·수주 공시 및 무차입 순현금·저PBR 안전마진 확인 종목 분할매수 유지 |",
         f"| **Track A (지정 관찰군)** | {', '.join(caution_watch) if caution_watch else '특이 경고 없음 (정상 관찰)'} | **{'FINANCIAL_CAUTION' if caution_watch else 'WATCH'}** | 영업이익률(OPM)·부채비율 150% 기준 실시간 회계감사 통과 종목만 선별 진입 |",
-        f"| **Track B (배당성장 & 우선주)** | {top_div['parent_name'] if top_div else 'N/A'} 1위({top_div['final_score'] if top_div else 0}점) · {top_pref['pref_name'] if top_pref else 'N/A'} 괴리율 {fmt_num(top_pref['discount_pct'] if top_pref else None, '%', 1)} | **{top_div['signal'] if top_div else 'WATCH'}** | 고배당·저PBR 우량주 및 보통주 대비 초과할인 우선주 배당 스프레드 복리 기회 |",
-        f"| **Track B (글로벌 밸류젬)** | {top_gem['name'] if top_gem else 'N/A'} (`{top_gem['ticker'] if top_gem else ''}`) PER {fmt_num(top_gem['per'] if top_gem else None)}x · ROE {fmt_num(top_gem['roe_pct'] if top_gem else None, '%', 1)} | **{top_gem['signal'] if top_gem else 'WATCH'}** | 8개국 업종 대표주 중 저PER·고ROE·고배당 알파 상위 종목군 선별 |",
+        f"| **BI 2027 최선순위 Top 7 (총 50)** | 1순위 {top_bi['name'] if top_bi else 'N/A'} (`{top_bi['ticker'] if top_bi else ''}`) · {top_bi['total_30'] if top_bi else 0}/30점 | **{top_bi['signal'] if top_bi else 'WATCH_HOLD'}** | 선별 7종목 최선순위 배치 및 나머지 43개 기업 포함 총 50종목 전수 평가 |",
+        f"| **배당성장 전수 ({len(div_all)}종목)** | 1위 {top_div['parent_name'] if top_div else 'N/A'} ({top_div['total_30'] if top_div else 0}/30점) · 우선주 {top_pref['pref_name'] if top_pref else 'N/A'} {fmt_num(top_pref['discount_pct'] if top_pref else None, '%', 1)} 할인 | **{top_div['signal'] if top_div else 'WATCH'}** | 80여 개 배당성장 유니버스 일체 별도 절삭 없이 가치10·배당10·성장10 전수 채점 |",
         f"| **신규 공시 레이더 1위** | {top_kr['name'] if top_kr else '포착 대기'} (`{top_kr['ticker'] if top_kr else '-'}`) | **{top_kr['signal'] if top_kr else 'WATCH'}** | 최근 7일 주주가치 트리거(소각·배당·대량보유) 및 DART 재무 건전성 교차 검증 |",
         "",
         f"## 1. [1/6] 거시환경 & 7대 매크로 지표 (1D·1W·1M·6M) 기관 국면 진단",
@@ -1283,7 +1421,7 @@ def build_reports(payload, guru_data):
 
     md.extend([
         "",
-        "## 3. [3/6] 글로벌 10개 권역 ETF & 8개국 업종 로테이션·대표 가치우량주 Top 12",
+        "## 3. [3/6] 글로벌 10개 권역 ETF & BI 선정 ‘2027년 주목할 50개 기업’ 전수 평가",
         "### (3-1) 글로벌 10개 권역 대표 ETF 성과 현황 (1D·1W·1M·6M·1Y)",
         "| 권역 | ETF (티커) | 현재가($) | 1D | 1W | 1M | 6M | 1Y | PER / 배당률 | 액션 시그널 |",
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -1297,63 +1435,56 @@ def build_reports(payload, guru_data):
             f"{fmt_num(e['ret_1y_pct'], '%', 2, True)} | {fmt_num(e['per'], 'x')} / {fmt_num(e['div_yield_pct'], '%')} | **{e['signal']}** |"
         )
 
-    top5_str = ", ".join(
-        f"{s['sector']}({fmt_num(s['avg_1m_pct'], '%', 2, True)}, 주도주 {s['leader_country']}:{s['leader_name']} {fmt_num(s['leader_ret_1m'], '%', 1, True)})"
-        for s in sec_analysis["top5_sectors"]
-    ) or "집계 중"
-    bot3_str = ", ".join(
-        f"{s['sector']}({fmt_num(s['avg_1m_pct'], '%', 2, True)})"
-        for s in sec_analysis["bottom3_sectors"]
-    ) or "집계 중"
-
     md.extend([
         "",
-        "### (3-2) 8개국 업종 로테이션 특징 (1M 기준)",
-        f"- **강세 섹터 Top 5:** {top5_str}",
-        f"- **약세 섹터 Bottom 3:** {bot3_str}",
-        "",
-        "### (3-3) 8개국 업종별 대표 저PER·고ROE 가치우량주 Top 12 (일·미·중 필수포함)",
-        "| 순위 | 국가 | 업종 | 종목명(티커) | 현재가 | 1M 변동 | PER / PBR | ROE | 배당률 | 알파점수(30) | 액션 시그널 |",
-        "| :---: | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "### (3-2) BI 2027 주목할 기업 50곳 전수 평가표 (선별 7종목 최선순위 + 나머지 43종목 일괄 반영)",
+        "- **배점 기준 (30점 만점):** `가치(10점: PBR·PER)` + `배당(10점: 배당률·환원)` + `성장(10점: ROE·이익/매출성장)`",
+        "| 우선순위 | 구분 (BI번호) | 국가 | 종목명(티커) | 현재가 | PER / PBR | ROE / 배당률 | 매출·이익성장(6M) | 세부점수 (가치/배당/성장) | 총점(30) | 액션 시그널 | 2027 핵심 변곡점 (BI 가설) |",
+        "| :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
     ])
-    for idx, g in enumerate(sec_analysis["gems_top12"], 1):
-        stk = make_stock_link(g["name"], g["ticker"])
+    for idx, b in enumerate(bi_50, 1):
+        stk = make_stock_link(b["name"], b["ticker"])
+        p_dig = 0 if b["country"] == "KR" else 2
+        curr_lbl = "원" if b["country"] == "KR" else f" {b.get('currency', '')}".rstrip()
+        g_txt = f"{fmt_num(b.get('rev_growth_pct'), '%', 1, True)} ({fmt_num(b.get('ret_6m_pct'), '%', 1, True)})"
+        sub_sc = f"{b['val_10']} / {b['div_10']} / {b['gro_10']}"
         md.append(
-            f"| {idx} | {g['country']} | {g['sector']} | {stk} (`{g['ticker']}`) | "
-            f"{fmt_num(g['price'], ' ' + g['curr'], 2)} | {fmt_num(g['ret_1m_pct'], '%', 2, True)} | "
-            f"{fmt_num(g['per'], 'x')} / {fmt_num(g['pbr'], 'x')} | {fmt_num(g['roe_pct'], '%', 1)} | "
-            f"{fmt_num(g['div_yield_pct'], '%')} | **{g['alpha_score']}점** | **{g['signal']}** |"
+            f"| {idx} | {b['tier']} (#{b['bi_no']}) | {b['country']} | {stk} (`{b['ticker']}`) | "
+            f"{fmt_num(b['price'], curr_lbl, p_dig)} | {fmt_num(b['per'], 'x')} / {fmt_num(b['pbr'], 'x')} | "
+            f"{fmt_num(b['roe_pct'], '%', 1)} / {fmt_num(b['div_yield_pct'], '%')} | {g_txt} | "
+            f"{sub_sc} | **{b['total_30']}점** | **{b['signal']}** | {b['theme']} |"
         )
 
     md.extend([
         "",
-        "## 4. [4/6] 배당성장 유니버스 Top 15 & 우선주 괴리율·배당 스프레드 Top 8",
-        "### (4-1) 배당성장 유니버스 통합 순위표 Top 15",
-        "| 순위(변동) | 시장 | 종목명(티커) | 업종 | 현재가 | PER / PBR | ROE / 부채비율 | 배당률 | 1M / 6M | 종합점수 | 액션 시그널 | 특이 플래그 |",
+        f"## 4. [4/6] 배당성장 유니버스 전 종목 ({len(div_all)}종목 일체) & 우선주 스프레드 전수 분석",
+        f"### (4-1) 배당성장 유니버스 전체 통합 순위표 ({len(div_all)}개 기업 전수 — 가치10·배당10·성장10 = 30점 만점)",
+        "| 순위(변동) | 시장 | 종목명(티커) | 업종 | 현재가 | PER / PBR | ROE / 배당률 | 부채비율 / 6M | 세부점수 (가치/배당/성장) | 총점(30) | 액션 시그널 | 특이 플래그 |",
         "| :---: | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
     ])
-    for idx, g in enumerate(div_top15, 1):
+    for idx, g in enumerate(div_all, 1):
         cm = g["common_metrics"]
         stk = make_stock_link(g["parent_name"], g["parent_ticker"])
         flags_txt = ", ".join(g["flags"]) if g["flags"] else "-"
         p_unit = "원" if g["market"] == "KR" else ""
         p_dig = 0 if g["market"] == "KR" else 2
+        sub_sc = f"{g['val_10']} / {g['div_10']} / {g['gro_10']}"
         md.append(
             f"| {idx} ({g.get('rank_delta', 'NEW')}) | {g['market']} | {stk} (`{g['parent_ticker']}`) | {g['sector']} | "
             f"{fmt_num(cm.get('price'), p_unit, p_dig)} | {fmt_num(cm.get('per'), 'x')} / {fmt_num(cm.get('pbr'), 'x')} | "
-            f"{fmt_num(cm.get('roe_pct'), '%', 1)} / {fmt_num(cm.get('debt_ratio_pct'), '%', 1)} | "
-            f"{fmt_num(cm.get('div_yield_pct'), '%')} | {fmt_num(cm.get('ret_1m_pct'), '%', 1, True)} / {fmt_num(cm.get('ret_6m_pct'), '%', 1, True)} | "
-            f"**{g['final_score']}점** | **{g['signal']}** | {flags_txt} |"
+            f"{fmt_num(cm.get('roe_pct'), '%', 1)} / {fmt_num(cm.get('div_yield_pct'), '%')} | "
+            f"{fmt_num(cm.get('debt_ratio_pct'), '%', 1)} / {fmt_num(cm.get('ret_6m_pct'), '%', 1, True)} | "
+            f"{sub_sc} | **{g['total_30']}점** | **{g['signal']}** | {flags_txt} |"
         )
 
-    if pref_top8:
+    if pref_all:
         md.extend([
             "",
-            "### (4-2) 우선주 괴리율 및 배당 스프레드 Top 8 분석",
+            f"### (4-2) 우선주 괴리율 및 배당 스프레드 전체 분석 ({len(pref_all)}종목)",
             "| 순위 | 우선주 종목명(티커) | 보통주명 | 보통주가(원) | 우선주가(원) | 할인 괴리율 | 우선주 배당률 | 배당 스프레드 | 액션 시그널 |",
             "| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
         ])
-        for idx, p in enumerate(pref_top8, 1):
+        for idx, p in enumerate(pref_all, 1):
             pstk = make_stock_link(p["pref_name"], p["pref_ticker"])
             md.append(
                 f"| {idx} | {pstk} (`{p['pref_ticker']}`) | {p['common_name']} | "
@@ -1435,30 +1566,29 @@ def build_reports(payload, guru_data):
 # 8. 5색 시맨틱 HTML 렌더러 (파랑·초록·빨강·보라·검정), 상태 원장, Docs & 메일 발송
 # ==============================================================================
 def apply_five_color_html(escaped_text):
-    # 1. 마크다운 링크 ([label](url)) -> 파랑(#1d4ed8)
     s = re.sub(
         r"\[([^\]]+)\]\((https?://[^\)]+)\)",
         r'<a href="\2" target="_blank" style="color:#1d4ed8;text-decoration:underline;font-weight:700;">\1</a>',
         escaped_text,
     )
-    # 2. 인라인 코드 (`...`) -> 보라(#7e22ce)
     s = re.sub(
         r"`([^`]+)`",
         r'<code style="color:#7e22ce;background:#f3e8ff;padding:1px 5px;border-radius:3px;font-size:12px;font-weight:600;">\1</code>',
         s,
     )
-    # 3. 시그널별 5색 매핑 (초록: 매수/보유/긍정, 빨강: 경고/회피, 보라: 특수상황/촉매/구루)
     green_terms = (
-        "ACCUMULATE (초과할인)", "ACCUMULATE", "STRONG_HOLD", "OVERWEIGHT",
+        "ACCUMULATE (초과할인)", "STRONG_BUY", "ACCUMULATE", "STRONG_HOLD", "OVERWEIGHT",
         "NORMAL_FLOW", "✅ 정상", "초과할인매력", "RISK_ON"
     )
     red_terms = (
-        "FINANCIAL_CAUTION", "UNDERWEIGHT_CAUTION", "STRESS_ALERT",
+        "FINANCIAL_CAUTION", "EVENT_CAUTION", "UNDERWEIGHT_CAUTION", "STRESS_ALERT",
         "🚨 RedFlag", "RedFlag", "DEFENSIVE", "편입 배제"
     )
     purple_terms = (
-        "WATCH_ENTRY (적정할인)", "WATCH_ENTRY", "NEUTRAL_HOLD", "HOLD_WATCH",
-        "CAUTION_WATCH", "WATCH", "NEUTRAL",
+        "WATCH_ENTRY (적정할인)", "BUY_ON_DIP", "WATCH_ENTRY", "WATCH_HOLD",
+        "NEUTRAL_HOLD", "CAUTION_WATCH", "WATCH", "NEUTRAL",
+        "선별 Top7 (#1)", "선별 Top7 (#2)", "선별 Top7 (#3)", "선별 Top7 (#4)",
+        "선별 Top7 (#5)", "선별 Top7 (#6)", "선별 Top7 (#7)",
         "Comment (구루 감사):", "Comment (4대 구루 의사결정 근거):",
         "워렌 버핏 (Warren Buffett):", "찰리 멍거 (Charlie Munger):",
         "단융핑 (Duan Yongping):", "리루 (Li Lu):", "적정할인구간"
@@ -1474,10 +1604,8 @@ def apply_five_color_html(escaped_text):
         s = s.replace(f"**{term}**", f'<strong style="color:#7e22ce;">{term}</strong>')
         s = s.replace(term, f'<span style="color:#7e22ce;font-weight:700;">{term}</span>')
 
-    # 4. 나머지 볼드(**...**) -> 파랑(#1d4ed8)
     s = re.sub(r"\*\*(.+?)\*\*", r'<strong style="color:#1d4ed8;">\1</strong>', s)
 
-    # 5. 등락률 부호 색상 처리 (+: 초록 #15803d, -: 빨강 #dc2626)
     s = re.sub(
         r"(\+\d+(?:\.\d+)?(?:%|%p))",
         r'<span style="color:#15803d;font-weight:600;">\1</span>',
@@ -1494,7 +1622,7 @@ def markdown_to_email_html(md_text):
     lines = md_text.splitlines()
     html_parts = [
         '<html><body style="font-family: -apple-system, BlinkMacSystemFont, \'Malgun Gothic\', sans-serif; '
-        'color: #1f2937; line-height: 1.6; max-width: 1080px; margin: 0 auto; padding: 16px;">'
+        'color: #1f2937; line-height: 1.6; max-width: 1180px; margin: 0 auto; padding: 16px;">'
     ]
     in_table = False
     table_rows = []
@@ -1504,7 +1632,7 @@ def markdown_to_email_html(md_text):
         if not table_rows:
             in_table = False
             return
-        html_parts.append('<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px;">')
+        html_parts.append('<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 12.5px;">')
         for idx, row in enumerate(table_rows):
             cells = [c.strip() for c in row.strip("|").split("|")]
             if idx == 1 and all(re.match(r"^:?-{2,}:?$", c) for c in cells):
@@ -1514,7 +1642,7 @@ def markdown_to_email_html(md_text):
             html_parts.append(f'<tr style="background:{bg};">')
             for c in cells:
                 c_html = apply_five_color_html(html.escape(c))
-                html_parts.append(f'<{tag} style="border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; color: #1f2937;">{c_html}</{tag}>')
+                html_parts.append(f'<{tag} style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; color: #1f2937;">{c_html}</{tag}>')
             html_parts.append("</tr>")
         html_parts.append("</table>")
         in_table = False
@@ -1641,7 +1769,7 @@ def main(dry_run=None):
         DRY_RUN = bool(dry_run)
 
     t0 = time.time()
-    print(f"🚀 [BOOT] AI Berkshire v9.0 통합 완결판 시작 (run_id={GITHUB_RUN_ID}, dry_run={DRY_RUN}, time={NOW_KST})", flush=True)
+    print(f"🚀 [BOOT] AI Berkshire v9.5 전수평가 완결판 시작 (run_id={GITHUB_RUN_ID}, dry_run={DRY_RUN}, time={NOW_KST})", flush=True)
     if not DART_API_KEY:
         raise ValueError("GitHub Secrets에 DART_API_KEY를 먼저 등록하세요.")
 
@@ -1650,23 +1778,23 @@ def main(dry_run=None):
     macro_data = collect_macro_dashboard()
     core_watch = collect_core_and_watch(code_to_corp)
 
-    print("⏳ [2/5] 글로벌 10개 권역 ETF 및 8개국 업종 로테이션·가치우량주 수집 중...", flush=True)
+    print("⏳ [2/5] 글로벌 10개 권역 ETF 및 BI 2027 선정 50개 전 종목(선별 Top7 우선) 수집 중...", flush=True)
     region_etfs = collect_region_etfs()
-    global_sector_analysis = collect_global_sector_and_gems()
+    bi_2027_50 = collect_bi_2027_all50()
 
     watchlist, schema_ver = load_dividend_watchlist()
-    print(f"⏳ [3/5] 배당성장 유니버스 v{schema_ver} ({len(watchlist)}개 티커) 및 우선주 스프레드 분석 중...", flush=True)
-    div_top15, pref_top8, total_tickers, total_groups = build_dividend_and_pref_analysis(watchlist, code_to_corp)
+    print(f"⏳ [3/5] 배당성장 유니버스 v{schema_ver} ({len(watchlist)}개 티커 전수) 30점 만점 채점 중...", flush=True)
+    div_all, pref_all, total_tickers, total_groups = build_dividend_and_pref_analysis(watchlist, code_to_corp)
 
     print("⏳ [4/5] 미편입 한·미 신규 특이공시 레이더 스캔 중...", flush=True)
     excluded_kr = set(CORE_WATCH_UNIVERSE.keys()) | {
         it["ticker"] for it in watchlist if it["market"] == "KR"
     } | {
         it.get("parent_ticker", "") for it in watchlist if it["market"] == "KR"
-    }
+    } | {"329180"}
     excluded_us = {it["ticker"].upper() for it in watchlist if it["market"] != "KR"} | {
         etf["ticker"].upper() for etf in REGION_ETFS
-    }
+    } | {b["ticker"].upper() for b in BI_2027_50 if b["country"] == "US"}
     kr_radar = scan_kr_new_radar(excluded_kr, code_to_corp)
     us_radar = scan_us_new_radar(excluded_us)
 
@@ -1675,14 +1803,14 @@ def main(dry_run=None):
         "macro": macro_data,
         "core_and_watch_8": core_watch,
         "region_etfs_10": region_etfs,
-        "global_sector_analysis": global_sector_analysis,
+        "bi_2027_50": bi_2027_50,
         "dividend_universe_meta": {
             "schema_version": schema_ver,
             "total_tickers": total_tickers,
             "total_groups": total_groups,
         },
-        "dividend_top15": div_top15,
-        "preferred_top8": pref_top8,
+        "dividend_all": div_all,
+        "preferred_all": pref_all,
         "new_radar": {"kr": kr_radar, "us": us_radar},
     }
 
@@ -1692,7 +1820,7 @@ def main(dry_run=None):
 
     docs_written = update_google_doc(GOOGLE_DOC_ID, final_report)
     email_sent = send_naver_email(
-        f"[AI 버크셔 감사 v9.0] {NOW_DT.strftime('%Y-%m-%d %H:%M')} 포트폴리오·거시·글로벌업종·공시 브리핑",
+        f"[AI 버크셔 감사 v9.5] {NOW_DT.strftime('%Y-%m-%d %H:%M')} BI50·배당전수({len(div_all)}종목)·거시·공시 브리핑",
         final_report,
     )
     save_local_artifacts(final_report, payload, email_sent=email_sent, docs_written=docs_written)
