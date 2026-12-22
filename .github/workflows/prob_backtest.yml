@@ -1,0 +1,104 @@
+name: Prob Path Backtest (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      entry_mode:
+        description: '진입 방식 선택'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - T1_OPEN_GAP_FILTER
+          - T1_OPEN
+          - T0_CLOSE
+      tie_mode:
+        description: '당일 TP/SL 동시터치 판정'
+        required: true
+        default: 'conservative'
+        type: choice
+        options:
+          - conservative
+          - optimistic
+      signal_filter:
+        description: '시그널 필터 (쉼표 구분, 비우면 전체)'
+        required: false
+        default: ''
+        type: string
+      min_date:
+        description: '분석 시작일 (선택, 예: 2026-01-01)'
+        required: false
+        default: ''
+        type: string
+      split_date:
+        description: 'Walk-Forward 분할일 (예: 2026-07-01)'
+        required: false
+        default: '2026-07-01'
+        type: string
+      cooldown_days:
+        description: '동일 종목 비중첩 쿨다운(일, 0이면 해제)'
+        required: false
+        default: '20'
+        type: string
+      commit_report:
+        description: '요약 리포트(HTML/JSON/grid)를 저장소에 커밋할지 여부'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ai-berkshire-prob-backtest
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run-path-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run TP/SL Path Backtest
+        env:
+          ENTRY_MODE: ${{ github.event.inputs.entry_mode }}
+          TIE_MODE: ${{ github.event.inputs.tie_mode }}
+          SIGNAL_FILTER: ${{ github.event.inputs.signal_filter }}
+          MIN_DATE: ${{ github.event.inputs.min_date }}
+          SPLIT_DATE: ${{ github.event.inputs.split_date }}
+          COOLDOWN_DAYS: ${{ github.event.inputs.cooldown_days }}
+        run: python -u -m prob_engine.backtest_path
+
+      - name: Upload backtest artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: prob-backtest-${{ github.run_id }}
+          path: |
+            reports/prob/backtest_trades.csv
+            reports/prob/backtest_grid.csv
+            reports/prob/backtest_summary.json
+            reports/prob/backtest_summary.html
+          retention-days: 30
+
+      - name: Commit summary reports (optional)
+        if: ${{ github.event.inputs.commit_report }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add reports/prob/backtest_summary.html reports/prob/backtest_summary.json reports/prob/backtest_grid.csv
+          git diff --staged --quiet || (git commit -m "chore(prob): update path backtest summary [skip ci]" && git push)
