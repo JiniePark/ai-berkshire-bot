@@ -202,6 +202,468 @@
         "-40%": 0.0166,
         "-50%": 0.0039
       }
+    },
+    {
+      "event_date": "2026-09-28",
+      "stock_code": "483650",
+      "corp_name": "달바글로벌",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 0.0,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-28",
+      "stock_code": "042660",
+      "corp_name": "한화오션",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -0.25,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-28",
+      "stock_code": "064850",
+      "corp_name": "에프앤가이드",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -0.74,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-28",
+      "stock_code": "012280",
+      "corp_name": "영화금속",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -2.99,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-28",
+      "stock_code": "311390",
+      "corp_name": "네오크레마",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 2.34,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-29",
+      "stock_code": "068270",
+      "corp_name": "셀트리온",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 0.62,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-29",
+      "stock_code": "036530",
+      "corp_name": "SNT홀딩스",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -2.6,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-29",
+      "stock_code": "001420",
+      "corp_name": "태원물산",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -0.83,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-29",
+      "stock_code": "066700",
+      "corp_name": "테라젠이텍스",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 2.46,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-29",
+      "stock_code": "102370",
+      "corp_name": "케이옥션",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 1.01,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-30",
+      "stock_code": "003120",
+      "corp_name": "일성아이에스",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 0.0,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-30",
+      "stock_code": "259960",
+      "corp_name": "크래프톤",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -1.41,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-09-30",
+      "stock_code": "228850",
+      "corp_name": "레이언스",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -0.12,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-10-01",
+      "stock_code": "014620",
+      "corp_name": "성광벤드",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -1.43,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-10-01",
+      "stock_code": "403550",
+      "corp_name": "쏘카",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 2.62,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-10-01",
+      "stock_code": "306040",
+      "corp_name": "에스제이그룹",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 0.87,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-10-01",
+      "stock_code": "900140",
+      "corp_name": "엘브이엠씨",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -1.08,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-10-01",
+      "stock_code": "290740",
+      "corp_name": "액트로",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -2.7,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-10-15",
+      "stock_code": "017650",
+      "corp_name": "대림제지",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 1.64,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-10-15",
+      "stock_code": "268280",
+      "corp_name": "미원에스씨",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": 1.72,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
+    },
+    {
+      "event_date": "2026-10-15",
+      "stock_code": "139480",
+      "corp_name": "이마트",
+      "signal_type": "BUYBACK_BURN",
+      "regime": "NEUTRAL",
+      "sample_n": 17,
+      "t0_daily_gain_pct": -2.4,
+      "rr_ratio": 1.5,
+      "up_probs": {
+        "+20%": 0.4407,
+        "+30%": 0.2259,
+        "+40%": 0.1474,
+        "+50%": 0.0938
+      },
+      "down_probs": {
+        "-20%": 0.294,
+        "-30%": 0.1461,
+        "-40%": 0.1084,
+        "-50%": 0.0898
+      }
     }
   ],
   "downside_alerts": [
