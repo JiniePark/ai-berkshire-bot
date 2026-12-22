@@ -86,7 +86,13 @@ def load_matrix(path: str = MATRIX_PATH) -> dict:
         return json.load(f)
 
 
-def score_active_targets(ledger_df: pd.DataFrame, matrix: dict, cfg: dict, as_of_date: str | None = None) -> dict:
+def score_active_targets(
+    ledger_df: pd.DataFrame,
+    matrix: dict,
+    cfg: dict,
+    as_of_date: str | None = None,
+    min_event_date: str | None = None,
+) -> dict:
     rules = cfg.get("targeting_rules", {})
     min_p20 = float(rules.get("upside_min_p20", 0.45))
     min_rr = float(rules.get("upside_min_rr_ratio", 1.5))
@@ -99,8 +105,13 @@ def score_active_targets(ledger_df: pd.DataFrame, matrix: dict, cfg: dict, as_of
     by_signal = matrix.get("by_signal", {}) if isinstance(matrix, dict) else {}
 
     active = ledger_df[ledger_df.get("status") == "ACTIVE"].copy() if "status" in ledger_df.columns else ledger_df.copy()
-    if as_of_date and "event_date" in active.columns:
-        active = active[active["event_date"].astype(str).str.slice(0, 10) <= str(as_of_date)[:10]]
+    if "event_date" in active.columns:
+        ev_dates = active["event_date"].astype(str).str.slice(0, 10)
+        if as_of_date:
+            active = active[ev_dates <= str(as_of_date)[:10]]
+            ev_dates = active["event_date"].astype(str).str.slice(0, 10)
+        if min_event_date:
+            active = active[ev_dates >= str(min_event_date)[:10]]
 
     recent_bad_codes = set()
     if "signal_type" in ledger_df.columns and "stock_code" in ledger_df.columns:
@@ -115,14 +126,17 @@ def score_active_targets(ledger_df: pd.DataFrame, matrix: dict, cfg: dict, as_of
         code = str(row.get("stock_code", "")).strip()
         rcept_no = str(row.get("rcept_no", "")).strip()
 
-        stat = by_bucket.get(f"{sig}__{regime}") or by_signal.get(sig) or {}
+        bucket_stat = by_bucket.get(f"{sig}__{regime}")
+        signal_stat = by_signal.get(sig)
+        stat = bucket_stat if (bucket_stat and int(bucket_stat.get("n", 0) or 0) >= min_n) else (signal_stat or bucket_stat or {})
+
         n = int(stat.get("n", 0) or 0)
         reliable = n >= min_n
         up_probs = stat.get("up_probs", {"+20%": 0.0, "+30%": 0.0})
         dn_probs = stat.get("down_probs", {"-20%": 0.0, "-30%": 0.0})
-        p20_up = float(up_probs.get("+20%", 0.0))
-        p20_dn = float(dn_probs.get("-20%", 0.0))
-        rr = float(stat.get("rr_ratio", 0.0))
+        p20_up = float(up_probs.get("+20%", 0.0) or 0.0)
+        p20_dn = float(dn_probs.get("-20%", 0.0) or 0.0)
+        rr = float(stat.get("rr_ratio", 0.0) or 0.0)
 
         t0_gain = _to_float(row.get("t0_daily_gain_pct"))
         cur_ret = _to_float(row.get("cur_ret_pct"))
@@ -144,22 +158,24 @@ def score_active_targets(ledger_df: pd.DataFrame, matrix: dict, cfg: dict, as_of
             "rr_ratio": rr,
         }
 
-        has_bad = sig in ("DILUTION_RISK", "GOVERNANCE_RISK") or (code in recent_bad_codes and sig not in ("BUYBACK_BURN", "DIVIDEND"))
+        has_bad = sig in ("DILUTION_RISK", "GOVERNANCE_RISK") or (
+            code in recent_bad_codes and sig not in ("BUYBACK_BURN", "DIVIDEND")
+        )
         chase_ok = (t0_gain is None) or (t0_gain <= max_t0_gain)
 
-        if not has_bad and chase_ok and p20_up >= min_p20 and rr >= min_rr:
+        if not has_bad and chase_ok and reliable and p20_up >= min_p20 and rr >= min_rr:
             upside.append(item)
         elif not has_bad and chase_ok and sig in ("BUYBACK_BURN", "DIVIDEND", "ORDER_WIN") and rr >= 1.0:
             watch.append(item)
 
-        if sig in ("GOVERNANCE_RISK", "DILUTION_RISK") or p20_dn >= alert_min_p20:
+        if sig in ("GOVERNANCE_RISK", "DILUTION_RISK") or (reliable and p20_dn >= alert_min_p20):
             alert_item = dict(item)
             alert_item["reason"] = "악재공시" if sig in ("GOVERNANCE_RISK", "DILUTION_RISK") else "하락확률"
             downside.append(alert_item)
 
-    upside.sort(key=lambda x: (x["reliable"], x["rr_ratio"], x["up_probs"].get("+20%", 0.0)), reverse=True)
-    watch.sort(key=lambda x: (x["reliable"], x["rr_ratio"]), reverse=True)
-    downside.sort(key=lambda x: (x["signal_type"] == "GOVERNANCE_RISK", x["down_probs"].get("-20%", 0.0)), reverse=True)
+    upside.sort(key=lambda x: (x["event_date"], x["rr_ratio"], x["up_probs"].get("+20%", 0.0)), reverse=True)
+    watch.sort(key=lambda x: (x["event_date"], x["reliable"], x["rr_ratio"]), reverse=True)
+    downside.sort(key=lambda x: (x["event_date"], x["signal_type"] == "GOVERNANCE_RISK", x["down_probs"].get("-20%", 0.0)), reverse=True)
 
     return {
         "upside_targets": upside[:report_top_n],
