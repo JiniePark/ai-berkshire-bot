@@ -1,18 +1,17 @@
+import io
 import os
 import json
 import time
+import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 
-import numpy as np
 import pandas as pd
 import requests
 
-try:
-    import OpenDartReader as _odr
-    OpenDartReader = _odr if callable(_odr) else getattr(_odr, "OpenDartReader")
-except ImportError:
-    from opendartreader import OpenDartReader
+DART_LIST_URL = "https://opendart.fss.or.kr/api/list.json"
+DART_CORP_CODE_URL = "https://opendart.fss.or.kr/api/corpCode.xml"
+CORP_CACHE_PATH = "data/prob_ledger/corp_stock_map.json"
 
 
 def load_config(path: str = "prob_engine/config.json") -> dict:
@@ -20,41 +19,102 @@ def load_config(path: str = "prob_engine/config.json") -> dict:
         return json.load(f)
 
 
-def init_dart():
+def get_dart_api_key() -> str:
     api_key = os.environ.get("DART_API_KEY", "").strip()
     if not api_key:
         raise ValueError("환경변수 DART_API_KEY가 설정되지 않았습니다.")
-    return OpenDartReader(api_key)
+    return api_key
 
 
-def fetch_disclosures(dart, start_date: str, end_date: str) -> pd.DataFrame:
-    """지정 기간의 상장사(6자리 종목코드) 전체 공시를 수집합니다."""
+def _load_corp_stock_map(api_key: str) -> dict:
+    """corp_code -> 6자리 stock_code 매핑을 캐시하거나 OpenDART에서 내려받습니다."""
+    if os.path.exists(CORP_CACHE_PATH):
+        try:
+            with open(CORP_CACHE_PATH, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and cached:
+                return cached
+        except Exception:
+            pass
+
+    resp = requests.get(DART_CORP_CODE_URL, params={"crtfc_key": api_key}, timeout=60)
+    resp.raise_for_status()
+
+    mapping = {}
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+        xml_bytes = zf.read("CORPCODE.xml")
+    root = ET.fromstring(xml_bytes)
+    for item in root.findall("list"):
+        corp_code = (item.findtext("corp_code") or "").strip()
+        stock_code = (item.findtext("stock_code") or "").strip()
+        if corp_code and len(stock_code) == 6:
+            mapping[corp_code] = stock_code
+
+    os.makedirs(os.path.dirname(CORP_CACHE_PATH), exist_ok=True)
+    with open(CORP_CACHE_PATH, "w", encoding="utf-8") as f:
+        json.dump(mapping, f, ensure_ascii=False)
+    return mapping
+
+
+def fetch_disclosures(api_key: str, start_date: str, end_date: str) -> pd.DataFrame:
+    """OpenDART list.json 페이지네이션으로 지정 기간 상장사 공시를 수집합니다."""
+    corp_map = _load_corp_stock_map(api_key)
     cur = datetime.strptime(start_date, "%Y-%m-%d")
     end = datetime.strptime(end_date, "%Y-%m-%d")
-    chunks = []
+    rows = []
 
     while cur <= end:
-        win_end = min(cur + timedelta(days=89), end)
-        s_str = cur.strftime("%Y-%m-%d")
-        e_str = win_end.strftime("%Y-%m-%d")
-        try:
-            df = dart.list(start=s_str, end=e_str)
-            if df is not None and not df.empty:
-                df["stock_code"] = df["stock_code"].fillna("").astype(str).str.strip()
-                listed = df[df["stock_code"].str.len() == 6].copy()
-                if not listed.empty:
-                    chunks.append(listed)
-        except Exception as e:
-            print(f"[WARN] 공시 수집 지연 ({s_str}~{e_str}): {e}")
-        cur = win_end + timedelta(days=1)
-        time.sleep(0.3)
+        # OpenDART list.json 조회 안정성을 위해 일 단위 또는 단기 구간 호출
+        dt_str = cur.strftime("%Y%m%d")
+        page_no = 1
+        total_page = 1
 
-    if not chunks:
-        return pd.DataFrame(columns=["rcept_no", "rcept_dt", "corp_name", "stock_code", "report_nm"])
+        while page_no <= total_page:
+            params = {
+                "crtfc_key": api_key,
+                "bgn_de": dt_str,
+                "end_de": dt_str,
+                "page_no": page_no,
+                "page_count": 100,
+            }
+            try:
+                resp = requests.get(DART_LIST_URL, params=params, timeout=20)
+                resp.raise_for_status()
+                payload = resp.json()
+            except Exception as e:
+                print(f"[WARN] 공시 목록 조회 실패 ({dt_str}, p.{page_no}): {e}")
+                break
 
-    out = pd.concat(chunks, ignore_index=True)
-    out = out.drop_duplicates(subset=["rcept_no"]).sort_values("rcept_dt")
-    return out
+            status = str(payload.get("status", ""))
+            if status == "013":  # 조회된 데이터 없음
+                break
+            if status != "000":
+                print(f"[WARN] OpenDART 응답 상태 ({dt_str}): {status} - {payload.get('message')}")
+                break
+
+            total_page = int(payload.get("total_page", 1) or 1)
+            items = payload.get("list") or []
+            for it in items:
+                corp_code = str(it.get("corp_code", "")).strip()
+                stock_code = str(it.get("stock_code", "")).strip() or corp_map.get(corp_code, "")
+                if len(stock_code) == 6:
+                    rows.append({
+                        "rcept_no": str(it.get("rcept_no", "")).strip(),
+                        "rcept_dt": str(it.get("rcept_dt", "")).strip(),
+                        "corp_name": str(it.get("corp_name", "")).strip(),
+                        "stock_code": stock_code,
+                        "report_nm": str(it.get("report_nm", "")).strip(),
+                    })
+            page_no += 1
+            time.sleep(0.15)
+
+        cur += timedelta(days=1)
+
+    cols = ["rcept_no", "rcept_dt", "corp_name", "stock_code", "report_nm"]
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    df = pd.DataFrame(rows).drop_duplicates(subset=["rcept_no"]).sort_values("rcept_dt")
+    return df.reset_index(drop=True)
 
 
 def _fetch_naver_daily(code: str, start_date: str, end_date: str, is_index: bool = False) -> pd.DataFrame:
