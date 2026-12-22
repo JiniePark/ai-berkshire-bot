@@ -35,11 +35,11 @@ KST = ZoneInfo("Asia/Seoul")
 REPORT_JSON = "reports/prob/latest_targets.json"
 REPORT_HTML = "reports/prob/latest_targets.html"
 
-COLOR_RED = "#c5221f"     # 하락/악재 경보·고낙폭
-COLOR_BLUE = "#1a73e8"    # 상승 타겟·상방 모멘텀
-COLOR_GREEN = "#00897b"   # 손익비 우위·방어력
-COLOR_PURPLE = "#5e35b1"  # 표본 부족·원문 확인
-COLOR_BLACK = "#1f2328"   # 기준선·관망·팩트
+COLOR_RED = "#c5221f"
+COLOR_BLUE = "#1a73e8"
+COLOR_GREEN = "#00897b"
+COLOR_PURPLE = "#5e35b1"
+COLOR_BLACK = "#1f2328"
 
 SIGNAL_KO_MAP = {
     "DIVIDEND": "배당 확대·특별배당 등 주주환원 공시",
@@ -71,8 +71,10 @@ def _fmt_pct(val) -> str:
         fval = float(val)
     except (TypeError, ValueError):
         return "N/A"
-    if fval != fval:  # NaN
+    if fval != fval:
         return "N/A"
+    if abs(fval) < 0.05:
+        return "0.0%"
     return f"{fval:+.1f}%"
 
 
@@ -95,7 +97,7 @@ def _dart_link(item: dict) -> tuple[str, str]:
 
 def _signal_conclusion(rr: float, p_u20: float, p_d20: float, n: int, min_n: int) -> tuple[str, str]:
     if n < min_n:
-        return COLOR_PURPLE, f"보라(주의): 표본 부족(n<{min_n}) — 원문·details 보강 후 판단"
+        return COLOR_PURPLE, f"보라(주의): 표본 부족({min_n}건 미만) — 원문·details 보강 후 판단"
     if rr >= 1.20 and p_u20 >= p_d20:
         return COLOR_GREEN, "녹색(우위): 하방 대비 상대 우위 — 코어/선별 편입 검토"
     if rr >= 1.00:
@@ -135,7 +137,7 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
         sig_rows = []
         for sig, st in sorted(by_sig.items(), key=lambda kv: kv[1].get("rr_ratio", 0), reverse=True):
             n = int(st.get("n", 0))
-            mark = "" if n >= min_n else "*"
+            mark = "" if n >= min_n else " (소표본)"
             up_map = st.get("up_probs") or st.get("up") or {}
             dn_map = st.get("down_probs") or st.get("down") or {}
             p_u20 = float(up_map.get("+20%", 0.0)) * 100
@@ -152,14 +154,14 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
                 f"<td {td_nw}>{n:,}{mark}</td>"
                 f"<td {td_nw} style='color:{COLOR_BLUE};font-weight:bold;'>{p_u20:.0f}%</td>"
                 f"<td {td_nw} style='color:{COLOR_RED};font-weight:bold;'>{p_d20:.0f}%</td>"
-                f"<td {td_nw}>{avg_mfe:+.1f}% / {avg_mae:+.1f}%</td>"
+                f"<td {td_nw}>{_fmt_pct(avg_mfe)} / {_fmt_pct(avg_mae)}</td>"
                 f"<td {td_nw} style='color:{c_color};font-weight:bold;'>{rr:.2f}</td>"
                 f"<td {td} style='color:{c_color};font-weight:bold;font-size:11px;'>{html.escape(c_text)}</td>"
                 f"</tr>"
             )
         sig_table_body = "\n".join(sig_rows)
         sig_conclusion = (
-            f"최고 손익비 {max(rr_list):.2f} ~ 최저 {min(rr_list):.2f}. 녹색(1.20↑) 주주환원·자사주 계열 위주로 관찰하고, "
+            f"최고 손익비 {max(rr_list):.2f} ~ 최저 {min(rr_list):.2f}. 1.20 이상 주주환원·자사주 계열 위주로 관찰하고, "
             f"빨강·보라 계열은 신규 진입보다 원문·희석·지배구조 리스크를 우선 점검하세요."
         )
     else:
@@ -169,13 +171,13 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
     def _target_rows(items: list, mode_kind: str) -> str:
         if not items:
             days = cfg.get("max_signal_age_days", 14)
-            return f"<tr><td colspan='9' {td}>최근 {days}일 내 해당 조건 종목 없음</td></tr>"
+            return f"<tr><td colspan='9' {td}>최근 {days}일 내 해당 조건(신뢰표본 {min_n}건 이상) 종목 없음</td></tr>"
         out = []
         for x in items:
-            u = x.get("up_probs", {})
-            d = x.get("down_probs", {})
+            u = x.get("up_probs") or {}
+            d = x.get("down_probs") or {}
             n = int(x.get("sample_n", 0) or 0)
-            n_mark = "" if x.get("reliable", n >= min_n) else "*"
+            n_mark = "" if x.get("reliable", n >= min_n) else " (소표본)"
             sig_label = html.escape(str(x.get("signal_type", "")))
             if mode_kind == "downside" and x.get("reason"):
                 sig_label = f"[{html.escape(str(x.get('reason', '')))}] {sig_label}"
@@ -183,8 +185,8 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
             code = html.escape(str(x.get("stock_code", "")))
             ev_dt = html.escape(str(x.get("event_date", "")))
             reg = html.escape(str(x.get("regime", "")))
-            up_str = f"{float(u.get('+20%', 0))*100:.0f}% / {float(u.get('+30%', 0))*100:.0f}%"
-            dn_str = f"{float(d.get('-20%', 0))*100:.0f}% / {float(d.get('-30%', 0))*100:.0f}%"
+            up_str = f"{float(u.get('+20%', 0) or 0)*100:.0f}% / {float(u.get('+30%', 0) or 0)*100:.0f}%"
+            dn_str = f"{float(d.get('-20%', 0) or 0)*100:.0f}% / {float(d.get('-30%', 0) or 0)*100:.0f}%"
             ret_str = f"{_fmt_pct(x.get('cur_ret_pct'))} / {_fmt_pct(x.get('t0_daily_gain_pct'))}"
             c_color, c_text = _target_conclusion(x, mode_kind=mode_kind, min_n=min_n)
 
@@ -203,7 +205,7 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
                 f"<td {td_nw}>{ret_str}</td>"
                 f"<td {td_nw} style='color:{COLOR_BLUE};font-weight:bold;'>{up_str}</td>"
                 f"<td {td_nw} style='color:{COLOR_RED};font-weight:bold;'>{dn_str}</td>"
-                f"<td {td_nw} style='color:{c_color};text-align:center;font-weight:bold;'>{float(x.get('rr_ratio', 0)):.2f}</td>"
+                f"<td {td_nw} style='color:{c_color};text-align:center;font-weight:bold;'>{float(x.get('rr_ratio', 0) or 0):.2f}</td>"
                 f"<td {td} style='color:{c_color};font-size:11px;font-weight:bold;'>{html.escape(c_text)}</td>"
                 f"</tr>"
             )
@@ -218,16 +220,16 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
     downside_body = _target_rows(downside_items, "downside")
 
     if upside_items:
-        upside_conclusion = f"상승 후보 {len(upside_items)}건 포착 — 손익비 상위 종목 위주로 네이버금융 호가·거래대금과 DART 원문을 확인하세요."
+        upside_conclusion = f"신뢰표본 상승 후보 {len(upside_items)}건 포착 — 최신 포착일·손익비 상위 종목 위주로 확인하세요."
     elif watch_items:
-        upside_conclusion = f"엄격 상승 후보 0건 — 대신 완화 관찰 후보 {len(watch_items)}건을 아래 표에 분리했습니다."
+        upside_conclusion = f"신뢰표본 상승 후보 0건 — 완화 관찰 후보 {len(watch_items)}건을 아래 표에 분리했습니다."
     else:
-        upside_conclusion = "상승 후보 0건 — 기준 미충족 구간이므로 추격 매수보다 현금 비중 유지 및 다음 거래일 촉매 대기를 권장합니다."
+        upside_conclusion = "상승 후보 0건 — 기준 미충족 구간이므로 현금 비중 유지 및 다음 거래일 촉매 대기를 권장합니다."
 
     downside_conclusion = (
         f"하락·악재 경보 {len(downside_items)}건 — 보유 종목 포함 여부를 대조하고, 희석·지배구조 공시는 원문 확인 전까지 보수적으로 대응하세요."
         if downside_items
-        else "최근 14일 내 경보 조건 해당 종목이 없습니다."
+        else "해당 기간 내 경보 조건 해당 종목이 없습니다."
     )
 
     header_cols = (
@@ -250,12 +252,12 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
 
   <div style="background:#f8f9fa;border:1px solid #d0d7de;border-radius:6px;padding:10px 12px;margin-bottom:14px;font-size:12px;line-height:1.5;">
     <b>5색 분류·지표 기준</b> ·
-    <span style="color:{COLOR_RED};font-weight:bold;">■ 빨강</span>: 하락·악재 경보/고낙폭 &nbsp;|&nbsp;
-    <span style="color:{COLOR_BLUE};font-weight:bold;">■ 파랑</span>: 상승 타겟/상방 확률 &nbsp;|&nbsp;
-    <span style="color:{COLOR_GREEN};font-weight:bold;">■ 녹색</span>: 손익비 우위/방어력 &nbsp;|&nbsp;
-    <span style="color:{COLOR_PURPLE};font-weight:bold;">■ 보라</span>: 표본 부족·관찰 후보 &nbsp;|&nbsp;
+    <span style="color:{COLOR_RED};font-weight:bold;">■ 빨강</span>: 하락·악재 경보/고낙폭 |
+    <span style="color:{COLOR_BLUE};font-weight:bold;">■ 파랑</span>: 상승 타겟/상방 확률 |
+    <span style="color:{COLOR_GREEN};font-weight:bold;">■ 녹색</span>: 손익비 우위/방어력 |
+    <span style="color:{COLOR_PURPLE};font-weight:bold;">■ 보라</span>: 표본 부족·관찰 후보 |
     <span style="color:{COLOR_BLACK};font-weight:bold;">■ 검정</span>: 기준선·관망·팩트<br>
-    <b>손익비(P+20/P-20) 정의:</b> 60거래일 만료 표본 기준 +20% 상승 도달 확률과 -20% 하락 도달 확률의 상대 비율(1.00 이상 우위, 1.00 미만 하방 압력).
+    <b>손익비(P+20/P-20) 정의:</b> 60거래일 만료 표본 기준 +20% 상승 도달 확률과 -20% 하락 도달 확률의 상대 비율(1.00 이상 우위, 1.00 미만 하방 압력). 표2·2-B·3의 n·손익비는 국면 버킷(n&lt;{min_n} 시 유형 전체) 기준입니다.
   </div>
 
   <h3 style="margin:18px 0 6px;padding:6px 10px;background:{COLOR_BLACK};color:#fff;border-radius:4px;font-size:13px;">
@@ -271,7 +273,7 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
   <p style="font-size:12px;color:{COLOR_GREEN};font-weight:bold;margin:0 0 18px;">[표1 의사결정 지표] {html.escape(sig_conclusion)}</p>
 
   <h3 style="margin:18px 0 6px;padding:6px 10px;background:{COLOR_BLUE};color:#fff;border-radius:4px;font-size:13px;">
-    2. 최근 상승 확률 타겟 TOP ({len(upside_items)}건)
+    2. 최근 상승 확률 타겟 TOP ({len(upside_items)}건 · 신뢰표본 n&ge;{min_n})
   </h3>
   <table style="border-collapse:collapse;width:100%;font-size:12px;margin-bottom:6px;">
     <tr>{header_cols}</tr>
@@ -297,7 +299,7 @@ def render_html(report: dict, matrix: dict, cfg: dict) -> str:
   <p style="font-size:12px;color:{COLOR_RED};font-weight:bold;margin:0 0 14px;">[표3 의사결정 지표] {html.escape(downside_conclusion)}</p>
 
   <p style="font-size:11px;color:{COLOR_PURPLE};">
-    * 표본 부족(n &lt; {min_n}) 주의. N/A는 원장 미산출 지표이며, DART 원문은 14자리 접수번호 보유 시 직접 연결됩니다.
+    (소표본) 표기는 n &lt; {min_n}을 의미합니다. N/A는 원장 미산출 지표이며, DART 원문은 14자리 접수번호 보유 시 직접 연결됩니다.
   </p>
 </body></html>"""
 
@@ -372,9 +374,17 @@ def main():
     rebuild_matrix = mode in ("backfill", "weekly", "monthly") or not os.path.exists(MATRIX_PATH)
     matrix = build_probability_matrix(ledger, cfg) if rebuild_matrix else load_matrix()
 
-    targets = score_active_targets(ledger, matrix, cfg, as_of_date=end_dt)
     cutoff_days = int(cfg.get("max_signal_age_days", 14))
     cutoff_date = (datetime.strptime(end_dt, "%Y-%m-%d") - timedelta(days=cutoff_days)).strftime("%Y-%m-%d")
+    apply_cutoff = os.environ.get("APPLY_CUTOFF", "true").lower() == "true"
+
+    targets = score_active_targets(
+        ledger,
+        matrix,
+        cfg,
+        as_of_date=end_dt,
+        min_event_date=cutoff_date if apply_cutoff else None,
+    )
 
     report = {
         "generated_at": end_dt,
