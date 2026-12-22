@@ -47,12 +47,17 @@ def build_windows(year: int, granularity: str) -> list[tuple[str, str, str]]:
 
 
 def diversify_items(items: list[dict], max_per_day_sig: int = 2, limit: int = 10) -> list[dict]:
-    """동일 포착일·동일 시그널 유형 쏠림을 줄여 상위 종목을 균형 추출합니다."""
+    """최신 포착일·손익비 순서를 유지하면서 동일일·동일유형 쏠림을 제한합니다."""
+    ordered = sorted(
+        items,
+        key=lambda x: (str(x.get("event_date", "")), float(x.get("rr_ratio", 0.0) or 0.0)),
+        reverse=True,
+    )
     buckets: dict[tuple[str, str], int] = {}
     selected: list[dict] = []
     overflow: list[dict] = []
 
-    for x in items:
+    for x in ordered:
         key = (str(x.get("event_date", "")), str(x.get("signal_type", "")))
         cnt = buckets.get(key, 0)
         if cnt < max_per_day_sig and len(selected) < limit:
@@ -69,7 +74,6 @@ def diversify_items(items: list[dict], max_per_day_sig: int = 2, limit: int = 10
 
 
 def split_by_sample_reliability(items: list[dict], min_n: int) -> tuple[list[dict], list[dict]]:
-    """신뢰 표본(n >= min_n)과 소표본 참고(n < min_n)를 분리합니다."""
     reliable, low_n = [], []
     for x in items:
         n = int(x.get("sample_n", 0) or 0)
@@ -90,10 +94,10 @@ def _render_detail_table(items: list[dict], mode_kind: str, min_n: int, limit: i
 
     rows_html = []
     for x in items[:limit]:
-        u = x.get("up_probs", {})
-        d = x.get("down_probs", {})
+        u = x.get("up_probs") or {}
+        d = x.get("down_probs") or {}
         n = int(x.get("sample_n", 0) or 0)
-        mark = "" if x.get("reliable", n >= min_n) else "*"
+        mark = "" if x.get("reliable", n >= min_n) else " (소표본)"
         sig = str(x.get("signal_type", ""))
         sig_ko = SIGNAL_KO_MAP.get(sig, "기타 공시")
         sig_label = html.escape(sig)
@@ -109,6 +113,10 @@ def _render_detail_table(items: list[dict], mode_kind: str, min_n: int, limit: i
 
         cur_str = _fmt_pct(x.get("cur_ret_pct"))
         t0_str = _fmt_pct(x.get("t0_daily_gain_pct"))
+        u20 = float(u.get("+20%", 0) or 0) * 100
+        u30 = float(u.get("+30%", 0) or 0) * 100
+        d20 = float(d.get("-20%", 0) or 0) * 100
+        d30 = float(d.get("-30%", 0) or 0) * 100
 
         naver_url = _naver_finance_url(code)
         dart_url, dart_label = _dart_link(x)
@@ -124,8 +132,8 @@ def _render_detail_table(items: list[dict], mode_kind: str, min_n: int, limit: i
             f"<td {td}>{sig_label}<br><span style='font-size:10px;color:#57606a;'>{html.escape(sig_ko)}</span></td>"
             f"<td {td_nw}>{reg} (n={n}{mark})</td>"
             f"<td {td_nw}>{cur_str} / {t0_str}</td>"
-            f"<td {td_nw} style='color:{COLOR_BLUE};font-weight:bold;'>{float(u.get('+20%',0))*100:.0f}%/{float(u.get('+30%',0))*100:.0f}%</td>"
-            f"<td {td_nw} style='color:{COLOR_RED};font-weight:bold;'>{float(d.get('-20%',0))*100:.0f}%/{float(d.get('-30%',0))*100:.0f}%</td>"
+            f"<td {td_nw} style='color:{COLOR_BLUE};font-weight:bold;'>{u20:.0f}% / {u30:.0f}%</td>"
+            f"<td {td_nw} style='color:{COLOR_RED};font-weight:bold;'>{d20:.0f}% / {d30:.0f}%</td>"
             f"<td {td_nw} style='color:{c_color};font-weight:bold;text-align:center;'>{rr:.2f}</td>"
             f"<td {td} style='color:{c_color};font-size:10px;font-weight:bold;'>{html.escape(c_text)}</td>"
             f"</tr>"
@@ -199,8 +207,8 @@ def main():
             watch_rel, watch_low = split_by_sample_reliability(targets.get("watch_targets", []), min_n)
             dn_rel, dn_low = split_by_sample_reliability(targets.get("downside_alerts", []), min_n)
 
-            upside_list = diversify_items(up_rel + up_low, max_per_day_sig=max_per_day_sig, limit=detail_limit)
-            watch_list = diversify_items(watch_rel + watch_low, max_per_day_sig=max_per_day_sig, limit=detail_limit)
+            upside_list = diversify_items(up_rel, max_per_day_sig=max_per_day_sig, limit=detail_limit)
+            watch_list = diversify_items(watch_rel + up_low + watch_low, max_per_day_sig=max_per_day_sig, limit=detail_limit)
             downside_list = diversify_items(dn_rel + dn_low, max_per_day_sig=max_per_day_sig, limit=detail_limit)
 
         win_obj = {
@@ -246,9 +254,9 @@ def main():
                 f"<span style='color:{COLOR_BLUE};'>상승 {len(upside_list)}건</span> / "
                 f"<span style='color:{COLOR_PURPLE};'>관찰 {len(watch_list)}건</span> / "
                 f"<span style='color:{COLOR_RED};'>경보 {len(downside_list)}건</span></h4>"
-                f"<div style='font-size:11px;font-weight:bold;color:{COLOR_BLUE};margin-bottom:3px;'>상승 확률 타겟</div>"
+                f"<div style='font-size:11px;font-weight:bold;color:{COLOR_BLUE};margin-bottom:3px;'>상승 확률 타겟 (신뢰표본 n&ge;{min_n})</div>"
                 + _render_detail_table(upside_list, "upside", min_n=min_n, limit=detail_limit)
-                + f"<div style='font-size:11px;font-weight:bold;color:{COLOR_PURPLE};margin:6px 0 3px;'>완화 관찰 후보</div>"
+                + f"<div style='font-size:11px;font-weight:bold;color:{COLOR_PURPLE};margin:6px 0 3px;'>완화 관찰 후보 (소표본·보조 포함)</div>"
                 + _render_detail_table(watch_list, "watch", min_n=min_n, limit=detail_limit)
                 + f"<div style='font-size:11px;font-weight:bold;color:{COLOR_RED};margin:6px 0 3px;'>하락·악재 경보</div>"
                 + _render_detail_table(downside_list, "downside", min_n=min_n, limit=detail_limit)
@@ -272,7 +280,7 @@ def main():
         f"<tr style='background:#f4f6f8;'><th>구간</th><th>기간</th><th>누적</th><th>완료/진행</th><th>상승</th><th>관찰</th><th>경보</th><th>최고 손익비 유형</th><th>기준</th></tr>"
         + "\n".join(summary_rows_html)
         + "</table>"
-        f"<h3 style='background:{COLOR_PURPLE};color:#fff;padding:6px 10px;border-radius:4px;font-size:13px;'>2. 구간별 종목 세부 내역 (상위 {detail_limit}건 · 일자/유형당 {max_per_day_sig}건 캡)</h3>"
+        f"<h3 style='background:{COLOR_PURPLE};color:#fff;padding:6px 10px;border-radius:4px;font-size:13px;'>2. 구간별 종목 세부 내역 (최신순 · 상위 {detail_limit}건 · 일자/유형당 {max_per_day_sig}건 캡)</h3>"
         + ("".join(detail_sections_html) if detail_sections_html else "<p>상세 포착 종목이 없습니다.</p>")
         + "</body></html>"
     )
