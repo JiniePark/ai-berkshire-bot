@@ -1,48 +1,63 @@
-name: Prob Period Scanner (Monthly / Quarterly / Half-Year)
+name: Prob Tracker (2026-2027)
 
 on:
   schedule:
-    # 매월 1일 KST 10:00 (UTC 01:00) - 월간/분기/반기 스캔 점검용(필요 시 주석 처리)
-    - cron: '0 1 1 * *'
+    # 일간(평일 장후): KST 20:30 (UTC 11:30)
+    - cron: '30 11 * * 1-5'
+    # 주간(토요일 확률표 재계산): KST 09:00 (UTC 00:00)
+    - cron: '0 0 * * 6'
+    # 월간(매월 1일 성적표): KST 09:30 (UTC 00:30)
+    - cron: '30 0 1 * *'
   workflow_dispatch:
     inputs:
-      scan_year:
-        description: '스캔 대상 연도 (예: 2026)'
+      mode:
+        description: '실행 모드 선택'
         required: true
-        default: '2026'
-        type: string
-      granularity:
-        description: '스캔 단위 (all=월+분기+반기, quarterly=1~4분기, half=상/하반기, monthly=1~12월)'
-        required: true
-        default: 'all'
+        default: 'daily'
         type: choice
         options:
-          - all
-          - quarterly
-          - half
+          - backfill
+          - daily
+          - details
+          - weekly
           - monthly
-      rebuild_each_window:
-        description: '구간별 확률표(probability_matrix) 재계산 여부'
+      dry_run:
+        description: '원장 저장/커밋/메일 없이 콘솔 검증만 실행'
         required: false
-        default: true
+        default: false
         type: boolean
+      start_date:
+        description: '수집 시작일 (선택, 예: 2026-01-01 / 비우면 모드 기본값)'
+        required: false
+        default: ''
+        type: string
+      end_date:
+        description: '수집 종료일 (선택, 예: 2026-03-31 / 비우면 오늘)'
+        required: false
+        default: ''
+        type: string
+      max_detail_fetch:
+        description: 'DART 원문 파싱 최대 건수 (선택, 비우면 config 기본값)'
+        required: false
+        default: ''
+        type: string
       send_mail:
-        description: '완료 시 네이버 메일 요약 발송 여부'
+        description: 'details 모드 완료 시 메일 발송 여부 (true/false, 비우면 미발송)'
         required: false
-        default: true
-        type: boolean
+        default: ''
+        type: string
 
 concurrency:
-  group: ai-berkshire-prob-period-scan
+  group: ai-berkshire-prob-tracker
   cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
-  period-scan:
+  track-and-target:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -59,26 +74,24 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run Period Scanner (Monthly / Q1-Q4 / H1-H2)
+      - name: Run Probability Engine
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           NAVER_USER: ${{ secrets.NAVER_USER }}
           NAVER_PW: ${{ secrets.NAVER_APP_PASS }}
           TO_EMAIL: ${{ secrets.TO_EMAIL }}
-          SCAN_YEAR: ${{ inputs.scan_year }}
-          GRANULARITY: ${{ inputs.granularity }}
-          REBUILD_EACH_WINDOW: ${{ inputs.rebuild_each_window }}
-          SEND_MAIL: ${{ inputs.send_mail }}
-        run: python -u -m prob_engine.period_scanner
+          RUN_MODE: ${{ github.event.inputs.mode || 'auto' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+          START_DATE: ${{ github.event.inputs.start_date || '' }}
+          END_DATE: ${{ github.event.inputs.end_date || '' }}
+          MAX_DETAIL_FETCH: ${{ github.event.inputs.max_detail_fetch || '' }}
+          SEND_MAIL: ${{ github.event.inputs.send_mail || '' }}
+        run: python -u -m prob_engine.runner
 
-      - name: Commit period scan reports
+      - name: Commit ledger and target reports
+        if: github.event.inputs.dry_run != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add reports/prob/
-          git diff --staged --quiet && exit 0
-          git commit -m "chore(prob): period scan report ${SCAN_YEAR} (${GRANULARITY}) [skip ci]"
-          for i in 1 2 3; do
-            git pull --rebase origin main && git push origin main && break
-            sleep 5
-          done
+          git add data/prob_ledger/ reports/prob/
+          git diff --staged --quiet || (git commit -m "chore(prob): update ledger & targets [skip ci]" && git push)
