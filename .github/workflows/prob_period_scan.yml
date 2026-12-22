@@ -1,0 +1,84 @@
+name: Prob Period Scanner (Monthly / Quarterly / Half-Year)
+
+on:
+  schedule:
+    # 매월 1일 KST 10:00 (UTC 01:00) - 월간/분기/반기 스캔 점검용(필요 시 주석 처리)
+    - cron: '0 1 1 * *'
+  workflow_dispatch:
+    inputs:
+      scan_year:
+        description: '스캔 대상 연도 (예: 2026)'
+        required: true
+        default: '2026'
+        type: string
+      granularity:
+        description: '스캔 단위 (all=월+분기+반기, quarterly=1~4분기, half=상/하반기, monthly=1~12월)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - quarterly
+          - half
+          - monthly
+      rebuild_each_window:
+        description: '구간별 확률표(probability_matrix) 재계산 여부'
+        required: false
+        default: true
+        type: boolean
+      send_mail:
+        description: '완료 시 네이버 메일 요약 발송 여부'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: ai-berkshire-prob-period-scan
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  period-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Period Scanner (Monthly / Q1-Q4 / H1-H2)
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          NAVER_USER: ${{ secrets.NAVER_USER }}
+          NAVER_PW: ${{ secrets.NAVER_APP_PASS }}
+          TO_EMAIL: ${{ secrets.TO_EMAIL }}
+          SCAN_YEAR: ${{ inputs.scan_year }}
+          GRANULARITY: ${{ inputs.granularity }}
+          REBUILD_EACH_WINDOW: ${{ inputs.rebuild_each_window }}
+          SEND_MAIL: ${{ inputs.send_mail }}
+        run: python -u -m prob_engine.period_scanner
+
+      - name: Commit period scan reports
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add reports/prob/
+          git diff --staged --quiet && exit 0
+          git commit -m "chore(prob): period scan report ${SCAN_YEAR} (${GRANULARITY}) [skip ci]"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin main && break
+            sleep 5
+          done
