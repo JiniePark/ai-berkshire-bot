@@ -52,5 +52,48 @@
       "include": ["주식등의대량보유상황보고서(일반)", "공개매수"],
       "exclude": ["단순투자"]
     }
+  },
+  "detail_parser": {
+    "enabled": true,
+    "daily_max_fetch": 40,
+    "backfill_max_fetch": 250,
+    "request_sleep_sec": 0.25,
+    "max_workers": 3,
+    "max_retries": 2,
+    "retry_backoff_sec": 1.0,
+    "high_rules": {
+      "ORDER_WIN_min_ratio_pct": 10.0,
+      "ORDER_WIN_kospi_min_ratio_pct": 10.0,
+      "ORDER_WIN_kosdaq_min_ratio_pct": 15.0,
+      "CAPEX_min_ratio_pct": 10.0,
+      "BUYBACK_BURN_min_ratio_pct": 1.0,
+      "BUYBACK_BURN_min_amount_eok": 30.0,
+      "DIVIDEND_min_ratio_pct": 4.0,
+      "DIVIDEND_quarterly_min_ratio_pct": 1.0
+    },
+    "low_rules": {
+      "ORDER_WIN_max_ratio_pct": 5.0,
+      "BUYBACK_BURN_max_ratio_pct": 0.3,
+      "BUYBACK_BURN_max_amount_eok": 5.0,
+      "CAPEX_max_ratio_pct": 3.0
+    },
+    "warn_rules": {
+      "DILUTION_warn_min_ratio_pct": 5.0,
+      "CONV_warn_min_ratio_pct": 2.0
+    }
+  },
+  "backtest": {
+    "tp_grid_pct": [10, 15, 20, 25, 30],
+    "sl_grid_pct": [-5, -7, -10, -15, -20],
+    "default_tp_pct": 20,
+    "default_sl_pct": -10,
+    "max_entry_wait_bars": 3,
+    "gap_filter_max_pct": 4.0,
+    "commission_bps_per_side": 1.5,
+    "slippage_bps_per_side": 10.0,
+    "sell_tax_bps": 15.0,
+    "cooldown_days": 0,
+    "split_date": "2026-07-01",
+    "ohlcv_max_workers": 5
   }
 }
