@@ -1,0 +1,4 @@
+opendartreader
+FinanceDataReader
+pandas
+numpy
