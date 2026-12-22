@@ -1,17 +1,18 @@
 import os
 import json
 import time
-import pandas as pd
-import numpy as np
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
+
+import numpy as np
+import pandas as pd
+import requests
 
 try:
     import OpenDartReader as _odr
     OpenDartReader = _odr if callable(_odr) else getattr(_odr, "OpenDartReader")
 except ImportError:
     from opendartreader import OpenDartReader
-
-import FinanceDataReader as fdr
 
 
 def load_config(path: str = "prob_engine/config.json") -> dict:
@@ -33,7 +34,6 @@ def fetch_disclosures(dart, start_date: str, end_date: str) -> pd.DataFrame:
     chunks = []
 
     while cur <= end:
-        # API 부하 방지를 위해 최대 3개월(90일) 단위로 분할 조회
         win_end = min(cur + timedelta(days=89), end)
         s_str = cur.strftime("%Y-%m-%d")
         e_str = win_end.strftime("%Y-%m-%d")
@@ -57,6 +57,44 @@ def fetch_disclosures(dart, start_date: str, end_date: str) -> pd.DataFrame:
     return out
 
 
+def _fetch_naver_daily(code: str, start_date: str, end_date: str, is_index: bool = False) -> pd.DataFrame:
+    """네이버 금융 차트 API(fchart)로 일봉/지수 OHLCV를 조회합니다."""
+    s_dt = start_date.replace("-", "")
+    e_dt = end_date.replace("-", "")
+    symbol = "KOSPI" if is_index else str(code).zfill(6)
+    url = (
+        "https://fchart.stock.naver.com/sise.nhn"
+        f"?symbol={symbol}&timeframe=day&startTime={s_dt}&endTime={e_dt}&requestType=0"
+    )
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+        resp.raise_for_status()
+        root = ET.fromstring(resp.text)
+        rows = []
+        for item in root.findall(".//item"):
+            data = (item.attrib.get("data") or "").split("|")
+            if len(data) >= 6:
+                raw_dt = data[0].strip()
+                if len(raw_dt) != 8:
+                    continue
+                dt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}"
+                rows.append({
+                    "date": dt,
+                    "Open": float(data[1]),
+                    "High": float(data[2]),
+                    "Low": float(data[3]),
+                    "Close": float(data[4]),
+                    "Volume": float(data[5]),
+                })
+        if not rows:
+            return pd.DataFrame()
+        df = pd.DataFrame(rows).sort_values("date").drop_duplicates("date")
+        return df[(df["date"] >= start_date) & (df["date"] <= end_date)].reset_index(drop=True)
+    except Exception as e:
+        print(f"[WARN] 네이버 일봉 조회 실패 ({symbol}): {e}")
+        return pd.DataFrame()
+
+
 def fetch_market_regime(start_date: str, end_date: str, cfg: dict) -> pd.DataFrame:
     """KOSPI 지수 이격도를 기준으로 일별 시황 국면(BULL/NEUTRAL/BEAR)을 판정합니다."""
     mr_cfg = cfg["market_regime"]
@@ -65,20 +103,11 @@ def fetch_market_regime(start_date: str, end_date: str, cfg: dict) -> pd.DataFra
     bull_gap = mr_cfg["bull_gap_pct"]
     bear_gap = mr_cfg["bear_gap_pct"]
 
-    # 이동평균 계산을 위해 시작일보다 120일 앞당겨 조회
-    fetch_start = (datetime.strptime(start_date, "%Y-%m-%d") - timedelta(days=120)).strftime("%Y-%m-%d")
-    try:
-        kospi = fdr.DataReader("KS11", fetch_start, end_date)
-    except Exception as e:
-        print(f"[WARN] KOSPI 지수 조회 실패, NEUTRAL 기본값 사용: {e}")
+    fetch_start = (datetime.strptime(start_date, "%Y-%m-%d") - timedelta(days=150)).strftime("%Y-%m-%d")
+    df = _fetch_naver_daily("KOSPI", fetch_start, end_date, is_index=True)
+    if df.empty:
         return pd.DataFrame(columns=["date", "regime"])
 
-    if kospi is None or kospi.empty:
-        return pd.DataFrame(columns=["date", "regime"])
-
-    df = kospi.reset_index()
-    date_col = "Date" if "Date" in df.columns else df.columns[0]
-    df["date"] = pd.to_datetime(df[date_col]).dt.strftime("%Y-%m-%d")
     df["ma_short"] = df["Close"].rolling(short_ma).mean()
     df["ma_long"] = df["Close"].rolling(long_ma).mean()
     df["gap_pct"] = ((df["ma_short"] - df["ma_long"]) / df["ma_long"]) * 100.0
@@ -93,18 +122,10 @@ def fetch_market_regime(start_date: str, end_date: str, cfg: dict) -> pd.DataFra
         return "NEUTRAL"
 
     df["regime"] = df["gap_pct"].apply(_classify)
-    return df[["date", "regime"]].dropna()
+    out = df[df["date"] >= start_date][["date", "regime"]].dropna()
+    return out.reset_index(drop=True)
 
 
 def fetch_ohlcv(stock_code: str, start_date: str, end_date: str) -> pd.DataFrame:
     """개별 종목 일봉(OHLCV)을 조회합니다."""
-    try:
-        df = fdr.DataReader(stock_code, start_date, end_date)
-        if df is None or df.empty:
-            return pd.DataFrame()
-        df = df.reset_index()
-        date_col = "Date" if "Date" in df.columns else df.columns[0]
-        df["date"] = pd.to_datetime(df[date_col]).dt.strftime("%Y-%m-%d")
-        return df[["date", "Open", "High", "Low", "Close", "Volume"]].sort_values("date")
-    except Exception:
-        return pd.DataFrame()
+    return _fetch_naver_daily(stock_code, start_date, end_date, is_index=False)
