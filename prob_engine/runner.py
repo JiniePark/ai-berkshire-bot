@@ -1,5 +1,4 @@
 import html
-import inspect
 import json
 import os
 import smtplib
@@ -16,12 +15,6 @@ from prob_engine.collector import (
     fetch_ohlcv,
     get_dart_api_key,
     load_config,
-)
-from prob_engine.dart_detail import (
-    enrich_targets_with_details,
-    load_details,
-    save_details,
-    update_details,
 )
 from prob_engine.scorer import (
     MATRIX_PATH,
@@ -41,6 +34,22 @@ KST = ZoneInfo("Asia/Seoul")
 REPORT_JSON = "reports/prob/latest_targets.json"
 REPORT_HTML = "reports/prob/latest_targets.html"
 
+COLOR_RED = "#c5221f"     # 하락/악재 경보·하방 위험
+COLOR_BLUE = "#1a73e8"    # 상승 확률 타겟·상방 모멘텀
+COLOR_GREEN = "#00897b"   # 손익비 우위/방어력 시그널
+COLOR_PURPLE = "#5e35b1"  # 표본 부족/주의/원문 확인 필요
+COLOR_BLACK = "#1f2328"   # 기준선/원장/범례/기본 텍스트
+
+SIGNAL_KO_MAP = {
+    "DIVIDEND": "배당 확대·특별배당 등 주주환원 공시",
+    "BUYBACK_BURN": "자사주 매입·소각 공시",
+    "CAPEX": "설비투자·증설 등 자본적 지출 공시",
+    "ACTIVIST_5PCT": "행동주의·외부 투자자 5% 이상 지분 변동 공시",
+    "ORDER_WIN": "신규 수주·공급계약 체결 공시",
+    "DILUTION_RISK": "유상증자·CB/BW 등 주식가치 희석 우려 공시",
+    "GOVERNANCE_RISK": "지배구조·경영권·내부통제 리스크 공시",
+}
+
 
 def detect_mode() -> str:
     mode = os.environ.get("RUN_MODE", "auto").lower().strip()
@@ -57,204 +66,219 @@ def detect_mode() -> str:
 def _fmt_pct(val) -> str:
     if val is None:
         return "-"
-    try:
-        fv = float(val)
-        return f"{fv:+.1f}%"
-    except Exception:
-        return "-"
+    return f"{val:+.1f}%"
 
 
-def _call_score_targets(ledger, matrix: dict, cfg: dict, end_dt: str) -> dict:
-    """구·신버전 scorer.py 시그니처 모두와 안전 호환."""
-    sig = inspect.signature(score_active_targets)
-    if "as_of_date" in sig.parameters:
-        res = score_active_targets(ledger, matrix, cfg, as_of_date=end_dt)
-    else:
-        print(
-            "[WARN] 구버전 scorer.py 감지됨(as_of_date 미지원). "
-            "최신 간소화 scorer.py 교체를 권장합니다.",
-            flush=True,
-        )
-        res = score_active_targets(ledger, matrix, cfg)
-
-    min_n = int(cfg.get("min_sample_alert", 15))
-    max_age = int(cfg.get("max_signal_age_days", 14))
-    cutoff = res.get("cutoff_date") or (
-        datetime.strptime(end_dt, "%Y-%m-%d") - timedelta(days=max_age)
-    ).strftime("%Y-%m-%d")
-
-    def _norm(items: list) -> list:
-        out = []
-        for x in items:
-            row = dict(x)
-            if "reliable" not in row:
-                row["reliable"] = int(row.get("sample_n", 0)) >= min_n
-            if "reason" not in row:
-                row["reason"] = "RISK" if row.get("signal_type") in cfg.get("risk_signals", []) else "PROB"
-            out.append(row)
-        return out
-
-    return {
-        "cutoff_date": cutoff,
-        "upside_targets": _norm(res.get("upside_targets", [])),
-        "downside_alerts": _norm(res.get("downside_alerts", [])),
-    }
+def _naver_finance_url(stock_code: str) -> str:
+    code = "".join(ch for ch in str(stock_code or "") if ch.isalnum())
+    return f"https://finance.naver.com/item/main.naver?code={code}" if code else "https://finance.naver.com/"
 
 
-def _grade_badge(grade: str) -> str:
-    colors = {
-        "HIGH": ("#0b57d0", "#e8f0fe"),
-        "NORMAL": ("#37474f", "#eceff1"),
-        "LOW": ("#5f6368", "#f1f3f4"),
-        "WARN_DILUTION": ("#b06000", "#fef7e0"),
-        "WARN_GOV": ("#c5221f", "#fce8e6"),
-        "PENDING": ("#757575", "#fafafa"),
-        "UNKNOWN": ("#757575", "#fafafa"),
-    }
-    fg, bg = colors.get(grade, ("#5f6368", "#f1f3f4"))
-    safe = html.escape(grade or "-")
+def _dart_link(item: dict) -> tuple[str, str]:
+    rcept_no = str(item.get("rcept_no") or item.get("rcp_no") or "").strip()
+    if rcept_no:
+        return f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={html.escape(rcept_no)}", "DART 원문"
+    corp_name = str(item.get("corp_name") or item.get("stock_code") or "").strip()
     return (
-        f"<span style='display:inline-block;padding:1px 5px;border-radius:3px;"
-        f"font-size:10px;font-weight:bold;color:{fg};background:{bg};'>{safe}</span>"
+        f"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm={html.escape(corp_name)}",
+        "DART 검색",
     )
+
+
+def _signal_conclusion(rr: float, p_u20: float, p_d20: float, n: int, min_n: int) -> tuple[str, str]:
+    if n < min_n:
+        return COLOR_PURPLE, f"보라(주의): 표본 부족(n<{min_n}) — 원문·details 보강 후 판단"
+    if rr >= 1.20 and p_u20 >= p_d20:
+        return COLOR_GREEN, "녹색(우위): 하방 대비 상대 우위 — 코어/선별 편입 검토"
+    if rr >= 1.00:
+        return COLOR_BLUE, "파랑(중립상방): 균형~상방 후보 — 촉매·수급 확인 후 분할 접근"
+    if p_d20 >= 70 or rr < 0.60:
+        return COLOR_RED, "빨강(경보): 고낙폭·하방 우세 — 신규 진입 보류·리스크 관리"
+    return COLOR_BLACK, "검정(관망): 변동성 확대 구간 — 손절/익절 기준 엄수"
+
+
+def _target_conclusion(x: dict, is_upside: bool, min_n: int) -> tuple[str, str]:
+    n = int(x.get("sample_n", 0) or 0)
+    rr = float(x.get("rr_ratio", 0.0) or 0.0)
+    reliable = bool(x.get("reliable", n >= min_n))
+    if not reliable:
+        return COLOR_PURPLE, "보라(확인): 표본 부족 — 원문·재무 재검증"
+    if is_upside:
+        if rr >= 1.20:
+            return COLOR_GREEN, "녹색(적극관찰): 손익비 우위 — 장중 수급·체결 확인"
+        return COLOR_BLUE, "파랑(상방후보): 반등 노림 — 분할·손절선 병행"
+    if rr < 0.65:
+        return COLOR_RED, "빨강(회피/헤지): 악재·하방 압력 — 진입 금지·비중 축소"
+    return COLOR_BLACK, "검정(경계): 변동성 주의 — 익일 시가 반응 확인"
 
 
 def render_html(report: dict, matrix: dict, cfg: dict) -> str:
     min_n = int(cfg.get("min_sample_alert", 15))
-    td = "style='border:1px solid #e0e0e0;padding:6px;white-space:nowrap;'"
-    td_wrap = "style='border:1px solid #e0e0e0;padding:6px;font-size:11px;'"
-    th = "style='border:1px solid #e0e0e0;padding:6px;background:#f4f6f8;text-align:left;white-space:nowrap;'"
+    td = f"style='border:1px solid #d0d7de;padding:6px;color:{COLOR_BLACK};vertical-align:top;'"
+    td_nw = f"style='border:1px solid #d0d7de;padding:6px;color:{COLOR_BLACK};white-space:nowrap;vertical-align:top;'"
+    th = f"style='border:1px solid #d0d7de;padding:6px;background:#f4f6f8;color:{COLOR_BLACK};text-align:left;white-space:nowrap;'"
 
+    # 1) 시그널 유형별 누적 성과 요약
     by_sig = matrix.get("by_signal", {})
+    rr_list = []
     if by_sig:
-        def _sig_rr(st: dict) -> float:
-            if "rr_ratio" in st:
-                return float(st["rr_ratio"])
-            pu = float(st.get("up", {}).get("+20%", 0.0))
-            pdn = float(st.get("down", {}).get("-20%", 0.0))
-            return pu / max(pdn, 0.05)
-
         sig_rows = []
-        for sig, st in sorted(by_sig.items(), key=lambda kv: _sig_rr(kv[1]), reverse=True):
+        for sig, st in sorted(by_sig.items(), key=lambda kv: kv[1].get("rr_ratio", 0), reverse=True):
             n = int(st.get("n", 0))
             mark = "" if n >= min_n else "*"
             p_u20 = float(st.get("up", {}).get("+20%", 0.0)) * 100
             p_d20 = float(st.get("down", {}).get("-20%", 0.0)) * 100
-            mfe_mae = (
-                f"{st['avg_mfe']:+.1f}% / {st['avg_mae']:+.1f}%"
-                if ("avg_mfe" in st and "avg_mae" in st)
-                else "-"
-            )
+            rr = float(st.get("rr_ratio", 0.0))
+            rr_list.append(rr)
+            sig_ko = SIGNAL_KO_MAP.get(sig, "기타 공시 유형")
+            c_color, c_text = _signal_conclusion(rr, p_u20, p_d20, n, min_n)
             sig_rows.append(
                 f"<tr>"
-                f"<td {td}><b>{html.escape(sig)}</b></td>"
-                f"<td {td}>{n:,}{mark}</td>"
-                f"<td {td} style='color:#0b57d0;'>{p_u20:.0f}%</td>"
-                f"<td {td} style='color:#c5221f;'>{p_d20:.0f}%</td>"
-                f"<td {td}>{mfe_mae}</td>"
-                f"<td {td}>{_sig_rr(st):.2f}</td>"
+                f"<td {td}><b>{html.escape(sig)}</b><br><span style='font-size:11px;color:#57606a;'>{html.escape(sig_ko)}</span></td>"
+                f"<td {td_nw}>{n:,}{mark}</td>"
+                f"<td {td_nw} style='color:{COLOR_BLUE};font-weight:bold;'>{p_u20:.0f}%</td>"
+                f"<td {td_nw} style='color:{COLOR_RED};font-weight:bold;'>{p_d20:.0f}%</td>"
+                f"<td {td_nw}>{st.get('avg_mfe', 0):+.1f}% / {st.get('avg_mae', 0):+.1f}%</td>"
+                f"<td {td_nw} style='color:{c_color};font-weight:bold;'>{rr:.2f}</td>"
+                f"<td {td} style='color:{c_color};font-weight:bold;font-size:11px;'>{html.escape(c_text)}</td>"
                 f"</tr>"
             )
         sig_table_body = "\n".join(sig_rows)
+        max_rr = max(rr_list) if rr_list else 0.0
+        min_rr = min(rr_list) if rr_list else 0.0
+        sig_conclusion = (
+            f"최고 손익비 {max_rr:.2f} ~ 최저 {min_rr:.2f}. 녹색(1.20↑) 주주환원·자사주 계열 위주로 관찰하고, "
+            f"빨강·보라 계열은 신규 진입보다 원문·희석·지배구조 리스크를 우선 점검하세요."
+        )
     else:
-        sig_table_body = f"<tr><td colspan='6' {td}>CLOSED 표본 없음 (백필 후 자동 생성)</td></tr>"
+        sig_table_body = f"<tr><td colspan='7' {td}>CLOSED 표본 없음 (백필 후 자동 생성)</td></tr>"
+        sig_conclusion = "완료(CLOSED) 표본 축적 전이므로 백필·주간 집계 완료 후 지표 해석을 적용하세요."
 
-    def _target_rows(items: list, show_reason: bool) -> str:
+    # 2) 상승/하락 타겟 행 빌더 (네이버금융 + DART 링크 연결)
+    def _target_rows(items: list, is_upside: bool) -> str:
         if not items:
-            return f"<tr><td colspan='9' {td}>최근 {cfg.get('max_signal_age_days', 14)}일 내 해당 조건 종목 없음</td></tr>"
+            days = cfg.get("max_signal_age_days", 14)
+            return f"<tr><td colspan='9' {td}>최근 {days}일 내 해당 조건 종목 없음</td></tr>"
         out = []
         for x in items:
             u = x.get("up_probs", {})
             d = x.get("down_probs", {})
-            n_mark = "" if x.get("reliable") else "*"
+            n = int(x.get("sample_n", 0) or 0)
+            n_mark = "" if x.get("reliable", n >= min_n) else "*"
             sig_label = html.escape(str(x.get("signal_type", "")))
-            if show_reason:
+            if not is_upside and x.get("reason"):
                 sig_label = f"[{html.escape(str(x.get('reason', '')))}] {sig_label}"
             corp = html.escape(str(x.get("corp_name", "")))
             code = html.escape(str(x.get("stock_code", "")))
             ev_dt = html.escape(str(x.get("event_date", "")))
             reg = html.escape(str(x.get("regime", "")))
-            up_str = f"{float(u.get('+20%', 0))*100:.0f}% / {float(u.get('+30%', 0))*100:.0f}%"
-            dn_str = f"{float(d.get('-20%', 0))*100:.0f}% / {float(d.get('-30%', 0))*100:.0f}%"
+            up_str = f"{u.get('+20%', 0)*100:.0f}% / {u.get('+30%', 0)*100:.0f}%"
+            dn_str = f"{d.get('-20%', 0)*100:.0f}% / {d.get('-30%', 0)*100:.0f}%"
             ret_str = f"{_fmt_pct(x.get('cur_ret_pct'))} / {_fmt_pct(x.get('t0_daily_gain_pct'))}"
+            c_color, c_text = _target_conclusion(x, is_upside=is_upside, min_n=min_n)
 
-            badge = _grade_badge(str(x.get("detail_grade", "PENDING")))
-            summary = html.escape(str(x.get("detail_summary", "-")))
-            rep_nm = html.escape(str(x.get("report_nm", "")))
-            url = str(x.get("dart_url", ""))
-            if url:
-                link_html = f"<a href='{html.escape(url)}' style='color:#1a73e8;text-decoration:none;'>원문</a>"
-            else:
-                link_html = ""
-            detail_cell = f"{badge} {summary}"
-            if rep_nm:
-                detail_cell += f"<br><span style='color:#666;'>{rep_nm[:38]}</span>"
-            if link_html:
-                detail_cell += f" ({link_html})"
-
+            naver_url = _naver_finance_url(code)
+            dart_url, dart_label = _dart_link(x)
+            links_html = (
+                f"<a href='{naver_url}' style='color:{COLOR_BLUE};text-decoration:none;font-weight:bold;'>네이버금융</a>"
+                f" | <a href='{dart_url}' style='color:{COLOR_BLACK};text-decoration:none;'>{dart_label}</a>"
+            )
             out.append(
                 f"<tr>"
-                f"<td {td}>{ev_dt}</td>"
-                f"<td {td}><b>{corp}</b> ({code})</td>"
-                f"<td {td_wrap}>{sig_label}</td>"
-                f"<td {td_wrap}>{detail_cell}</td>"
-                f"<td {td}>{reg} (n={x.get('sample_n', 0)}{n_mark})</td>"
-                f"<td {td}>{ret_str}</td>"
-                f"<td {td} style='color:#0b57d0;'>{up_str}</td>"
-                f"<td {td} style='color:#c5221f;'>{dn_str}</td>"
-                f"<td {td} style='text-align:center;'>{float(x.get('rr_ratio', 0)):.2f}</td>"
+                f"<td {td_nw}>{ev_dt}</td>"
+                f"<td {td}><b>{corp}</b> ({code})<br><span style='font-size:11px;'>{links_html}</span></td>"
+                f"<td {td}>{sig_label}</td>"
+                f"<td {td_nw}>{reg} (n={n}{n_mark})</td>"
+                f"<td {td_nw}>{ret_str}</td>"
+                f"<td {td_nw} style='color:{COLOR_BLUE};font-weight:bold;'>{up_str}</td>"
+                f"<td {td_nw} style='color:{COLOR_RED};font-weight:bold;'>{dn_str}</td>"
+                f"<td {td_nw} style='color:{c_color};text-align:center;font-weight:bold;'>{float(x.get('rr_ratio', 0)):.2f}</td>"
+                f"<td {td} style='color:{c_color};font-size:11px;font-weight:bold;'>{html.escape(c_text)}</td>"
                 f"</tr>"
             )
         return "\n".join(out)
 
-    upside_body = _target_rows(report["upside_targets"], show_reason=False)
-    downside_body = _target_rows(report["downside_alerts"], show_reason=True)
+    upside_items = report.get("upside_targets", [])
+    downside_items = report.get("downside_alerts", [])
+    upside_body = _target_rows(upside_items, is_upside=True)
+    downside_body = _target_rows(downside_items, is_upside=False)
+
+    if upside_items:
+        upside_conclusion = (
+            f"상승 후보 {len(upside_items)}건 포착 — 손익비 상위 종목 위주로 네이버금융 호가·거래대금과 DART 원문 조건을 확인하세요."
+        )
+    else:
+        upside_conclusion = (
+            "상승 후보 0건 — 기준 미충족 구간이므로 추격 매수보다 현금 비중 유지 및 다음 거래일 신규 촉매 대기를 권장합니다."
+        )
+
+    if downside_items:
+        downside_conclusion = (
+            f"하락·악재 경보 {len(downside_items)}건 — 보유 종목 포함 여부를 즉시 대조하고, 희석·지배구조 공시는 원문·일정 확인 전까지 보수적으로 대응하세요."
+        )
+    else:
+        downside_conclusion = "최근 14일 내 경보 조건 해당 종목이 없습니다."
+
     header_cols = (
-        f"<th {th}>포착일</th><th {th}>종목</th><th {th}>유형</th><th {th}>원문 핵심 / 링크</th>"
-        f"<th {th}>시황(표본)</th><th {th}>현재/T0등락</th><th {th}>+20/+30%</th>"
-        f"<th {th}>-20/-30%</th><th {th}>손익비</th>"
+        f"<th {th}>포착일</th><th {th}>종목 / 시황·공시링크</th><th {th}>유형</th><th {th}>시황(표본)</th>"
+        f"<th {th}>현재/T0등락</th><th {th}>+20/+30%</th><th {th}>-20/-30%</th><th {th}>손익비</th><th {th}>분석 결론</th>"
     )
 
     return f"""<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><title>Prob Tracker</title></head>
-<body style="font-family:'Malgun Gothic',Arial,sans-serif;max-width:1180px;margin:0 auto;padding:16px;color:#222;">
-  <h2 style="color:#0f2747;border-bottom:2px solid #0f2747;padding-bottom:6px;margin-bottom:8px;">
-    Prob Tracker 리포트 ({report['generated_at']} | {report['mode']})
+<body style="font-family:'Malgun Gothic',Arial,sans-serif;max-width:1060px;margin:0 auto;padding:16px;color:{COLOR_BLACK};">
+  <h2 style="color:{COLOR_BLACK};border-bottom:2px solid {COLOR_BLACK};padding-bottom:6px;margin-bottom:8px;">
+    Prob Tracker 리포트 ({html.escape(str(report['generated_at']))} | {html.escape(str(report['mode']))})
   </h2>
-  <p style="font-size:13px;color:#444;margin-top:0;">
+  <p style="font-size:13px;color:{COLOR_BLACK};margin-top:0;">
     누적: <b>{report['total_events']:,}건</b> |
     완료(CLOSED): <b>{report['closed_samples']:,}건</b> |
     진행(ACTIVE): <b>{report['active_samples']:,}건</b> |
-    원문파싱: <b>{report['parsed_details']:,}건</b> |
-    포착 기준: <b>{report['cutoff_date']} 이후</b>
+    포착 기준: <b>{html.escape(str(report['cutoff_date']))} 이후</b>
   </p>
 
-  <h3 style="margin:18px 0 6px;padding:6px 10px;background:#37474f;color:#fff;border-radius:4px;font-size:13px;">
+  <div style="background:#f8f9fa;border:1px solid #d0d7de;border-radius:6px;padding:10px 12px;margin-bottom:14px;font-size:12px;line-height:1.5;">
+    <b>5색 분류·지표 기준</b> ·
+    <span style="color:{COLOR_RED};font-weight:bold;">■ 빨강</span>: 하락·악재 경보/고낙폭 &nbsp;|&nbsp;
+    <span style="color:{COLOR_BLUE};font-weight:bold;">■ 파랑</span>: 상승 타겟/상방 확률 &nbsp;|&nbsp;
+    <span style="color:{COLOR_GREEN};font-weight:bold;">■ 녹색</span>: 손익비 우위/방어력 &nbsp;|&nbsp;
+    <span style="color:{COLOR_PURPLE};font-weight:bold;">■ 보라</span>: 표본 부족·원문 확인 &nbsp;|&nbsp;
+    <span style="color:{COLOR_BLACK};font-weight:bold;">■ 검정</span>: 기준선·관망·팩트<br>
+    <b>손익비(P+20/P-20) 정의:</b> 60거래일 만료 표본 기준 +20% 상승 도달 확률과 -20% 하락 도달 확률의 상대 비율(1.00 이상 우위, 1.00 미만 하방 압력).
+  </div>
+
+  <h3 style="margin:18px 0 6px;padding:6px 10px;background:{COLOR_BLACK};color:#fff;border-radius:4px;font-size:13px;">
     1. 시그널 유형별 누적 성과 요약 (60거래일 만료 표본)
   </h3>
-  <table style="border-collapse:collapse;width:100%;font-size:12px;margin-bottom:18px;">
-    <tr><th {th}>시그널 유형</th><th {th}>표본(n)</th><th {th}>P(+20%)</th><th {th}>P(-20%)</th><th {th}>평균 MFE/MAE</th><th {th}>확률비(P+20/P-20)</th></tr>
+  <table style="border-collapse:collapse;width:100%;font-size:12px;margin-bottom:6px;">
+    <tr>
+      <th {th}>시그널 유형 (한국어 풀이)</th><th {th}>표본(n)</th><th {th}>P(+20%)</th>
+      <th {th}>P(-20%)</th><th {th}>평균 MFE/MAE</th><th {th}>손익비(P+20/P-20)</th><th {th}>분석 결론</th>
+    </tr>
     {sig_table_body}
   </table>
+  <p style="font-size:12px;color:{COLOR_GREEN};font-weight:bold;margin:0 0 18px;">[표1 의사결정 지표] {html.escape(sig_conclusion)}</p>
 
-  <h3 style="margin:18px 0 6px;padding:6px 10px;background:#1a73e8;color:#fff;border-radius:4px;font-size:13px;">
-    2. 최근 상승 확률 타겟 TOP ({len(report['upside_targets'])}건)
+  <h3 style="margin:18px 0 6px;padding:6px 10px;background:{COLOR_BLUE};color:#fff;border-radius:4px;font-size:13px;">
+    2. 최근 상승 확률 타겟 TOP ({len(upside_items)}건)
   </h3>
-  <table style="border-collapse:collapse;width:100%;font-size:12px;margin-bottom:18px;">
+  <table style="border-collapse:collapse;width:100%;font-size:12px;margin-bottom:6px;">
     <tr>{header_cols}</tr>
     {upside_body}
   </table>
+  <p style="font-size:12px;color:{COLOR_BLUE};font-weight:bold;margin:0 0 18px;">[표2 의사결정 지표] {html.escape(upside_conclusion)}</p>
 
-  <h3 style="margin:18px 0 6px;padding:6px 10px;background:#c5221f;color:#fff;border-radius:4px;font-size:13px;">
-    3. 최근 하락·악재 경보 TOP ({len(report['downside_alerts'])}건)
+  <h3 style="margin:18px 0 6px;padding:6px 10px;background:{COLOR_RED};color:#fff;border-radius:4px;font-size:13px;">
+    3. 최근 하락·악재 경보 TOP ({len(downside_items)}건)
   </h3>
-  <table style="border-collapse:collapse;width:100%;font-size:12px;margin-bottom:12px;">
+  <table style="border-collapse:collapse;width:100%;font-size:12px;margin-bottom:6px;">
     <tr>{header_cols}</tr>
     {downside_body}
   </table>
+  <p style="font-size:12px;color:{COLOR_RED};font-weight:bold;margin:0 0 14px;">[표3 의사결정 지표] {html.escape(downside_conclusion)}</p>
 
-  <p style="font-size:11px;color:#666;">
-    * 표본 부족(n &lt; {min_n}) 주의. 손익비 표기는 P(+20%)/P(-20%) 도달 확률 비대칭 지표이며, 실제 TP/SL 선후관계·비용 차감 기대값은 backtest_path.py 리포트를 함께 확인하세요.
+  <p style="font-size:11px;color:{COLOR_PURPLE};">
+    * 표본 부족(n &lt; {min_n}) 주의. OpenDART 공시 접수일(T0) 종가 기준 집계이므로 장마감 후 공시는 익일 시가 반응과 차이가 있을 수 있습니다.
   </p>
 </body></html>"""
 
@@ -297,16 +321,13 @@ def main():
     today = datetime.now(KST).strftime("%Y-%m-%d")
     env_start = os.environ.get("START_DATE", "").strip()
     env_end = os.environ.get("END_DATE", "").strip()
-    env_max_detail = os.environ.get("MAX_DETAIL_FETCH", "").strip()
     end_dt = env_end or today
 
     print(f"[INFO] Prob Engine 실행 | mode={mode} | dry_run={dry_run} | end_date={end_dt}", flush=True)
     ledger = load_ledger()
-    details = load_details()
     ledger_updated = False
-    details_updated = False
 
-    if mode in ("backfill", "daily"):
+    if mode in ("backfill", "daily", "details"):
         api_key = get_dart_api_key()
         if env_start:
             start_dt = env_start
@@ -318,43 +339,21 @@ def main():
         if start_dt > end_dt:
             raise ValueError(f"start_date({start_dt})가 end_date({end_dt})보다 늦습니다.")
 
-        print(f"[INFO] 공시·시황 수집 구간: {start_dt} ~ {end_dt}", flush=True)
-        disc_df = fetch_disclosures(api_key, start_dt, end_dt, cfg)
-        regime_df = fetch_market_regime(start_dt, end_dt, cfg)
-        ledger = append_new_events(ledger, disc_df, regime_df, cfg)
-        ledger = update_mfe_mae(ledger, fetch_ohlcv, end_dt)
-        ledger_updated = True
-
-        # 일간 모드에서만 최근 공시 원문 자동 파싱 (백필 시 API 과부하 방지)
-        if mode == "daily" and cfg.get("detail_parser", {}).get("enabled", True):
-            max_fetch = int(env_max_detail) if env_max_detail.isdigit() else int(
-                cfg["detail_parser"].get("daily_max_fetch", 40)
-            )
-            if dry_run:
-                max_fetch = min(max_fetch, 5)
-            details, details_updated = update_details(
-                ledger, details, api_key, cfg, max_fetch=max_fetch, prioritize_recent=True
-            )
-
-    elif mode == "details":
-        api_key = get_dart_api_key()
-        max_fetch = int(env_max_detail) if env_max_detail.isdigit() else int(
-            cfg.get("detail_parser", {}).get("backfill_max_fetch", 250)
-        )
-        if dry_run:
-            max_fetch = min(max_fetch, 10)
-        details, details_updated = update_details(
-            ledger, details, api_key, cfg, max_fetch=max_fetch, prioritize_recent=True
-        )
+        if mode != "details":
+            print(f"[INFO] 공시·시황 수집 구간: {start_dt} ~ {end_dt}", flush=True)
+            disc_df = fetch_disclosures(api_key, start_dt, end_dt, cfg)
+            regime_df = fetch_market_regime(start_dt, end_dt, cfg)
+            ledger = append_new_events(ledger, disc_df, regime_df, cfg)
+            ledger = update_mfe_mae(ledger, fetch_ohlcv, end_dt)
+            ledger_updated = True
+        else:
+            print("[INFO] details 모드: 기존 원장 기준 리포트/링크 보강 실행", flush=True)
 
     rebuild_matrix = mode in ("backfill", "weekly", "monthly") or not os.path.exists(MATRIX_PATH)
     matrix = build_probability_matrix(ledger, cfg) if rebuild_matrix else load_matrix()
 
-    targets = _call_score_targets(ledger, matrix, cfg, end_dt)
-    upside = enrich_targets_with_details(targets["upside_targets"], ledger, details)
-    downside = enrich_targets_with_details(targets["downside_alerts"], ledger, details)
+    targets = score_active_targets(ledger, matrix, cfg, as_of_date=end_dt)
 
-    parsed_ok = int((details["parse_status"] == "OK").sum()) if not details.empty else 0
     report = {
         "generated_at": end_dt,
         "mode": mode,
@@ -362,16 +361,15 @@ def main():
         "total_events": int(len(ledger)),
         "closed_samples": int((ledger["status"] == "CLOSED").sum()) if not ledger.empty else 0,
         "active_samples": int((ledger["status"] == "ACTIVE").sum()) if not ledger.empty else 0,
-        "parsed_details": parsed_ok,
-        "upside_targets": upside,
-        "downside_alerts": downside,
+        "upside_targets": targets["upside_targets"],
+        "downside_alerts": targets["downside_alerts"],
     }
 
     elapsed = time.time() - t0
     print(
         f"[SUMMARY] 전체={report['total_events']} | CLOSED={report['closed_samples']} | "
-        f"ACTIVE={report['active_samples']} | 원문OK={parsed_ok} | 상승={len(upside)} | "
-        f"경보={len(downside)} | 소요={elapsed:.1f}초",
+        f"ACTIVE={report['active_samples']} | 상승={len(report['upside_targets'])} | "
+        f"경보={len(report['downside_alerts'])} | 소요={elapsed:.1f}초",
         flush=True,
     )
 
@@ -379,14 +377,12 @@ def main():
         print("[DRY-RUN] 파일 저장, 커밋 및 메일 발송을 생략합니다.", flush=True)
         return
 
+    html_body = render_html(report, matrix, cfg)
     if ledger_updated:
         save_ledger(ledger)
-    if details_updated:
-        save_details(details)
     if rebuild_matrix:
         save_matrix(matrix)
 
-    html_body = render_html(report, matrix, cfg)
     os.makedirs(os.path.dirname(REPORT_JSON), exist_ok=True)
     with open(REPORT_JSON, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
@@ -394,10 +390,12 @@ def main():
         f.write(html_body)
     print("[DONE] 리포트 저장 완료.", flush=True)
 
-    # 대량 원문 백필(mode=details) 시 메일 스팸 방지 (SEND_MAIL=true 명시 시 발송)
-    send_flag = os.environ.get("SEND_MAIL", "").lower().strip()
-    if mode != "details" or send_flag == "true":
-        send_naver_email(report, html_body)
+    send_mail_env = os.environ.get("SEND_MAIL", "").strip().lower()
+    if mode == "details" and send_mail_env == "false":
+        print("[INFO] details 모드 SEND_MAIL=false 설정으로 메일 발송을 생략합니다.", flush=True)
+        return
+
+    send_naver_email(report, html_body)
 
 
 if __name__ == "__main__":
