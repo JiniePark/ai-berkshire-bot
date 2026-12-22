@@ -1,0 +1,2123 @@
+{
+  "year": 2026,
+  "granularity": "monthly",
+  "windows": [
+    {
+      "label": "2026-01",
+      "range": "2026-01-01~2026-01-31",
+      "total": 1086,
+      "closed": 1086,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 4.75,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": []
+    },
+    {
+      "label": "2026-02",
+      "range": "2026-02-01~2026-02-28",
+      "total": 1808,
+      "closed": 1808,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 1.65,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": []
+    },
+    {
+      "label": "2026-03",
+      "range": "2026-03-01~2026-03-31",
+      "total": 1677,
+      "closed": 1677,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "ORDER_WIN",
+      "best_rr": 1.17,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": []
+    },
+    {
+      "label": "2026-04",
+      "range": "2026-04-01~2026-04-30",
+      "total": 1447,
+      "closed": 1447,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "CAPEX",
+      "best_rr": 0.75,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": []
+    },
+    {
+      "label": "2026-05",
+      "range": "2026-05-01~2026-05-31",
+      "total": 1117,
+      "closed": 1117,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "CAPEX",
+      "best_rr": 0.58,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": []
+    },
+    {
+      "label": "2026-06",
+      "range": "2026-06-01~2026-06-30",
+      "total": 1423,
+      "closed": 1423,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 1.6,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": []
+    },
+    {
+      "label": "2026-07",
+      "range": "2026-07-01~2026-07-31",
+      "total": 1523,
+      "closed": 1523,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 2.13,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": []
+    },
+    {
+      "label": "2026-08",
+      "range": "2026-08-01~2026-08-31",
+      "total": 1297,
+      "closed": 1297,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 0.98,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": []
+    },
+    {
+      "label": "2026-09",
+      "range": "2026-09-01~2026-09-30",
+      "total": 1178,
+      "closed": 960,
+      "active": 218,
+      "upside": 0,
+      "downside": 20,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 0.75,
+      "matrix_source": "구간 매트릭스",
+      "upside_targets": [],
+      "downside_alerts": [
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "363250",
+          "corp_name": "진시스템",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.43,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "106240",
+          "corp_name": "파인테크닉스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 2.71,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "009410",
+          "corp_name": "태영건설",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 3.02,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "003530",
+          "corp_name": "한화투자증권",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.31,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "363280",
+          "corp_name": "티와이홀딩스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -0.98,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "009830",
+          "corp_name": "한화솔루션",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.85,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "088350",
+          "corp_name": "한화생명",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -7.08,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "340810",
+          "corp_name": "시선AI",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -5.62,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "393890",
+          "corp_name": "더블유씨피",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.2,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "355390",
+          "corp_name": "크라우드웍스",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -1.1,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "065570",
+          "corp_name": "삼영이엔씨",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "008600",
+          "corp_name": "윌비스",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "208640",
+          "corp_name": "썸에이지",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.87,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "054180",
+          "corp_name": "중앙오션",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "092600",
+          "corp_name": "앤씨앤",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -5.36,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "250930",
+          "corp_name": "예선테크",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -8.59,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "056730",
+          "corp_name": "CNT85",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -2.76,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "291810",
+          "corp_name": "핀텔",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -29.97,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-30",
+          "stock_code": "199730",
+          "corp_name": "바이오인프라",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 26,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -2.73,
+          "cur_ret_pct": 0.0,
+          "p_up20": 0.3532,
+          "p_dn20": 0.8135,
+          "rr_ratio": 0.43,
+          "up_probs": {
+            "+20%": 0.3532,
+            "+30%": 0.2632
+          },
+          "down_probs": {
+            "-20%": 0.8135,
+            "-30%": 0.7011
+          }
+        },
+        {
+          "event_date": "2026-09-29",
+          "stock_code": "142760",
+          "corp_name": "모아라이프플러스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "NEUTRAL",
+          "sample_n": 11,
+          "reliable": false,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 4.03,
+          "cur_ret_pct": -1.02,
+          "p_up20": 0.6121,
+          "p_dn20": 0.9303,
+          "rr_ratio": 0.66,
+          "up_probs": {
+            "+20%": 0.6121,
+            "+30%": 0.2997
+          },
+          "down_probs": {
+            "-20%": 0.9303,
+            "-30%": 0.8246
+          }
+        }
+      ]
+    },
+    {
+      "label": "2026-10",
+      "range": "2026-10-01~2026-10-31",
+      "total": 1209,
+      "closed": 0,
+      "active": 1209,
+      "upside": 1,
+      "downside": 20,
+      "best_signal": "DIVIDEND",
+      "best_rr": 1.29,
+      "matrix_source": "누적 매트릭스 폴백",
+      "upside_targets": [
+        {
+          "event_date": "2026-10-20",
+          "stock_code": "089970",
+          "corp_name": "브이엠",
+          "signal_type": "DIVIDEND",
+          "regime": "NEUTRAL",
+          "sample_n": 7,
+          "reliable": false,
+          "is_risk_event": false,
+          "reason": "하락확률경고",
+          "t0_daily_gain_pct": -11.52,
+          "cur_ret_pct": null,
+          "p_up20": 0.5006,
+          "p_dn20": 0.2063,
+          "rr_ratio": 2.43,
+          "up_probs": {
+            "+20%": 0.5006,
+            "+30%": 0.2471
+          },
+          "down_probs": {
+            "-20%": 0.2063,
+            "-30%": 0.0702
+          }
+        }
+      ],
+      "downside_alerts": [
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "101670",
+          "corp_name": "하이드로리튬",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -4.52,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "093240",
+          "corp_name": "형지엘리트",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 29.94,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "900270",
+          "corp_name": "헝셩그룹",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -6.32,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "239340",
+          "corp_name": "이스트에이드",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 2.33,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "058820",
+          "corp_name": "CMG제약",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -4.58,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "084650",
+          "corp_name": "랩지노믹스",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 4.23,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "351320",
+          "corp_name": "넥사다이내믹스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -0.76,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "200470",
+          "corp_name": "에이팩트",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -5.43,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "429270",
+          "corp_name": "시지트로닉스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -22.31,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "179530",
+          "corp_name": "애드바이오텍",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.97,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-10-30",
+          "stock_code": "437730",
+          "corp_name": "삼현",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -9.34,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "037400",
+          "corp_name": "우리엔터프라이즈",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.24,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "057540",
+          "corp_name": "옴니시스템",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "095910",
+          "corp_name": "에스에너지",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -8.03,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "033250",
+          "corp_name": "체시스",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -1.03,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "412540",
+          "corp_name": "제일엠앤에스",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "196700",
+          "corp_name": "웹스",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.72,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "285800",
+          "corp_name": "진영",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -1.69,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "290560",
+          "corp_name": "파라택시스이더리움",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-10-29",
+          "stock_code": "378800",
+          "corp_name": "샤페론",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -0.64,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        }
+      ]
+    },
+    {
+      "label": "2026-11",
+      "range": "2026-11-01~2026-11-30",
+      "total": 1310,
+      "closed": 0,
+      "active": 1310,
+      "upside": 0,
+      "downside": 20,
+      "best_signal": "DIVIDEND",
+      "best_rr": 1.29,
+      "matrix_source": "누적 매트릭스 폴백",
+      "upside_targets": [],
+      "downside_alerts": [
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "276040",
+          "corp_name": "스코넥",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "012160",
+          "corp_name": "영흥",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -4.57,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "178320",
+          "corp_name": "서진시스템",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 5.53,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "033790",
+          "corp_name": "피노",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 3.15,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "054180",
+          "corp_name": "중앙오션",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "353190",
+          "corp_name": "휴럼",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 29.94,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "009410",
+          "corp_name": "태영건설",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.82,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "009810",
+          "corp_name": "MDS스피어",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 3.15,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "104040",
+          "corp_name": "디에스엠",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -0.98,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "363280",
+          "corp_name": "티와이홀딩스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.56,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "084850",
+          "corp_name": "아이티엠반도체",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 6.65,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "462350",
+          "corp_name": "이노스페이스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 6.28,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-30",
+          "stock_code": "032820",
+          "corp_name": "우리기술",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 6.41,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-11-27",
+          "stock_code": "030520",
+          "corp_name": "한컴",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 4.61,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-11-27",
+          "stock_code": "112610",
+          "corp_name": "씨에스윈드",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 3.69,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-11-27",
+          "stock_code": "090410",
+          "corp_name": "덕신이피씨",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.16,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-11-27",
+          "stock_code": "023770",
+          "corp_name": "플레이위드",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -0.39,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-11-27",
+          "stock_code": "007120",
+          "corp_name": "미래아이앤지",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -3.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-11-27",
+          "stock_code": "099520",
+          "corp_name": "DGI",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.02,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-11-27",
+          "stock_code": "154030",
+          "corp_name": "아시아종묘",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.33,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        }
+      ]
+    },
+    {
+      "label": "2026-12",
+      "range": "2026-12-01~2026-12-31",
+      "total": 1147,
+      "closed": 0,
+      "active": 1147,
+      "upside": 0,
+      "downside": 20,
+      "best_signal": "DIVIDEND",
+      "best_rr": 1.29,
+      "matrix_source": "누적 매트릭스 폴백",
+      "upside_targets": [],
+      "downside_alerts": [
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "025750",
+          "corp_name": "한솔홈데코",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -0.57,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "121800",
+          "corp_name": "비덴트",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "027830",
+          "corp_name": "대성창투",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.29,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "206400",
+          "corp_name": "아인스팩씨엔에스",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.74,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "019550",
+          "corp_name": "SBI인베스트먼트",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -1.49,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "477380",
+          "corp_name": "미래에셋비전스팩4호",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.24,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "051390",
+          "corp_name": "YW",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.5,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "033200",
+          "corp_name": "모아텍",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 1.97,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "408920",
+          "corp_name": "메쎄이상",
+          "signal_type": "GOVERNANCE_RISK",
+          "regime": "BEAR",
+          "sample_n": 224,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 2.51,
+          "cur_ret_pct": null,
+          "p_up20": 0.4506,
+          "p_dn20": 0.7851,
+          "rr_ratio": 0.57,
+          "up_probs": {
+            "+20%": 0.4506,
+            "+30%": 0.3006
+          },
+          "down_probs": {
+            "-20%": 0.7851,
+            "-30%": 0.6828
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "270520",
+          "corp_name": "앱튼",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "377030",
+          "corp_name": "비트맥스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 29.98,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "001840",
+          "corp_name": "이화공영",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "223310",
+          "corp_name": "한국첨단솔루션",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -0.94,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "368600",
+          "corp_name": "아이씨에이치",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.37,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "088280",
+          "corp_name": "쏘닉스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": -10.17,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "006840",
+          "corp_name": "AK홀딩스",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.12,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "377480",
+          "corp_name": "마음AI",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.19,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "127120",
+          "corp_name": "제이에스링크",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 4.13,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "001470",
+          "corp_name": "삼부토건",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.0,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        },
+        {
+          "event_date": "2026-12-22",
+          "stock_code": "038880",
+          "corp_name": "아이에이",
+          "signal_type": "DILUTION_RISK",
+          "regime": "BEAR",
+          "sample_n": 212,
+          "reliable": true,
+          "is_risk_event": true,
+          "reason": "악재공시",
+          "t0_daily_gain_pct": 0.7,
+          "cur_ret_pct": null,
+          "p_up20": 0.5421,
+          "p_dn20": 0.7602,
+          "rr_ratio": 0.71,
+          "up_probs": {
+            "+20%": 0.5421,
+            "+30%": 0.3552
+          },
+          "down_probs": {
+            "-20%": 0.7602,
+            "-30%": 0.5603
+          }
+        }
+      ]
+    }
+  ]
+}
