@@ -1,0 +1,29 @@
+{
+  "backfill_start_date": "2026-01-01",
+  "holding_windows_days": [20, 60, 120],
+  "primary_window_days": 60,
+  "thresholds_pct": [20, 30, 40, 50],
+  "bayesian_smoothing_m": 10,
+  "min_sample_alert": 15,
+  "chase_filter_max_daily_gain_pct": 4.0,
+  "market_regime": {
+    "short_ma": 20,
+    "long_ma": 60,
+    "bull_gap_pct": 1.5,
+    "bear_gap_pct": -1.5
+  },
+  "targeting_rules": {
+    "upside_min_p20": 0.45,
+    "upside_min_rr_ratio": 1.5,
+    "downside_alert_min_p20": 0.45
+  },
+  "signal_keywords": {
+    "BUYBACK_BURN": ["자기주식", "소각", "취득"],
+    "ORDER_WIN": ["단일판매", "공급계약"],
+    "CAPEX": ["신규시설투자"],
+    "DIVIDEND": ["현금ㆍ현물배당", "현금배당"],
+    "ACTIVIST_5PCT": ["대량보유", "경영참여"],
+    "DILUTION_RISK": ["유상증자", "전환사채", "신주인수권부사채"],
+    "GOVERNANCE_RISK": ["불성실공시", "영업정지", "관리종목"]
+  }
+}
