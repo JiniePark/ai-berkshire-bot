@@ -414,10 +414,10 @@
   "127120": {
     "counts": {
       "ACTIVIST_5PCT": 13,
-      "DILUTION_RISK": 5,
+      "DILUTION_RISK": 6,
       "ORDER_WIN": 2
     },
-    "risk_hits": 5
+    "risk_hits": 6
   },
   "228670": {
     "counts": {
@@ -5697,7 +5697,7 @@
   },
   "006730": {
     "counts": {
-      "ACTIVIST_5PCT": 11,
+      "ACTIVIST_5PCT": 12,
       "BUYBACK_BURN": 1,
       "CAPEX": 1,
       "DIVIDEND": 1
@@ -6040,7 +6040,7 @@
   "290660": {
     "counts": {
       "DILUTION_RISK": 7,
-      "ACTIVIST_5PCT": 1
+      "ACTIVIST_5PCT": 2
     },
     "risk_hits": 7
   },
@@ -6152,7 +6152,7 @@
   "004770": {
     "counts": {
       "DIVIDEND": 1,
-      "ACTIVIST_5PCT": 6
+      "ACTIVIST_5PCT": 7
     },
     "risk_hits": 0
   },
@@ -7411,9 +7411,10 @@
   "051390": {
     "counts": {
       "DIVIDEND": 2,
-      "ACTIVIST_5PCT": 1
+      "ACTIVIST_5PCT": 1,
+      "GOVERNANCE_RISK": 1
     },
-    "risk_hits": 0
+    "risk_hits": 1
   },
   "072020": {
     "counts": {
@@ -10461,9 +10462,9 @@
     "counts": {
       "ACTIVIST_5PCT": 2,
       "GOVERNANCE_RISK": 1,
-      "DILUTION_RISK": 1
+      "DILUTION_RISK": 2
     },
-    "risk_hits": 2
+    "risk_hits": 3
   },
   "000970": {
     "counts": {
@@ -11984,9 +11985,10 @@
   "408920": {
     "counts": {
       "DIVIDEND": 1,
-      "BUYBACK_BURN": 1
+      "BUYBACK_BURN": 1,
+      "GOVERNANCE_RISK": 1
     },
-    "risk_hits": 0
+    "risk_hits": 1
   },
   "026150": {
     "counts": {
@@ -15023,10 +15025,10 @@
   "001470": {
     "counts": {
       "GOVERNANCE_RISK": 2,
-      "DILUTION_RISK": 1,
+      "DILUTION_RISK": 2,
       "ACTIVIST_5PCT": 1
     },
-    "risk_hits": 3
+    "risk_hits": 4
   },
   "250930": {
     "counts": {
@@ -15347,9 +15349,10 @@
   },
   "033200": {
     "counts": {
-      "BUYBACK_BURN": 1
+      "BUYBACK_BURN": 1,
+      "GOVERNANCE_RISK": 1
     },
-    "risk_hits": 0
+    "risk_hits": 1
   },
   "031310": {
     "counts": {
@@ -17934,7 +17937,8 @@
   },
   "0015M0": {
     "counts": {
-      "ACTIVIST_5PCT": 2
+      "ACTIVIST_5PCT": 2,
+      "ORDER_WIN": 1
     },
     "risk_hits": 0
   },
@@ -18082,9 +18086,9 @@
   },
   "477380": {
     "counts": {
-      "GOVERNANCE_RISK": 2
+      "GOVERNANCE_RISK": 3
     },
-    "risk_hits": 2
+    "risk_hits": 3
   },
   "004540": {
     "counts": {
