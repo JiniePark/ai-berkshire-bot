@@ -1,5 +1,7 @@
 import os
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
 import pandas as pd
 import numpy as np
 
@@ -9,13 +11,12 @@ STATE_PATH = "data/prob_ledger/stock_history_state.json"
 
 def load_ledger() -> pd.DataFrame:
     if os.path.exists(LEDGER_PATH):
-        df = pd.read_csv(LEDGER_PATH, dtype={"stock_code": str, "rcept_no": str})
-        return df
+        return pd.read_csv(LEDGER_PATH, dtype={"stock_code": str, "rcept_no": str})
     cols = [
         "rcept_no", "event_date", "stock_code", "corp_name", "signal_type",
         "is_correction", "report_nm", "regime", "hist_count_1y", "risk_flag_1y",
         "t0_close", "t0_daily_gain_pct", "window_days", "elapsed_days",
-        "mfe_pct", "mae_pct", "status"
+        "mfe_pct", "mae_pct", "status",
     ]
     return pd.DataFrame(columns=cols)
 
@@ -47,7 +48,7 @@ def append_new_events(
     state: dict,
     disc_df: pd.DataFrame,
     regime_df: pd.DataFrame,
-    cfg: dict
+    cfg: dict,
 ) -> pd.DataFrame:
     if disc_df.empty:
         return ledger
@@ -72,7 +73,6 @@ def append_new_events(
         ev_date = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
         is_corr = 1 if "기재정정" in str(row["report_nm"]) else 0
 
-        # 종목별 공시 History 상태 누적
         st = state.get(code, {"counts": {}, "risk_hits": 0})
         prev_cnt = st["counts"].get(sig, 0)
         st["counts"][sig] = prev_cnt + 1
@@ -97,17 +97,18 @@ def append_new_events(
             "elapsed_days": 0,
             "mfe_pct": 0.0,
             "mae_pct": 0.0,
-            "status": "ACTIVE"
+            "status": "ACTIVE",
         })
         existing_ids.add(rno)
 
     if new_rows:
         ledger = pd.concat([ledger, pd.DataFrame(new_rows)], ignore_index=True)
+    print(f"[INFO] 신규 시그널 추가: {len(new_rows)}건 (누적 {len(ledger)}건)", flush=True)
     return ledger
 
 
 def update_mfe_mae(ledger: pd.DataFrame, fetch_ohlcv_fn, end_date: str) -> pd.DataFrame:
-    """ACTIVE 상태 종목들의 T0가 대비 장중 최고가(MFE)/최저가(MAE)를 갱신하고 만료 시 CLOSED 처리합니다."""
+    """ACTIVE 상태 종목들의 일봉을 병렬 수집한 뒤 MFE/MAE를 갱신하고 만료 시 CLOSED 처리합니다."""
     if ledger.empty:
         return ledger
 
@@ -115,22 +116,42 @@ def update_mfe_mae(ledger: pd.DataFrame, fetch_ohlcv_fn, end_date: str) -> pd.Da
     if not active_idx:
         return ledger
 
-    # 종목별로 한 번만 OHLCV 호출해 API/속도 절약
     by_code = {}
     for idx in active_idx:
         code = str(ledger.at[idx, "stock_code"]).zfill(6)
         by_code.setdefault(code, []).append(idx)
 
+    total_codes = len(by_code)
+    print(f"[INFO] OHLCV 병렬 추적 시작: {total_codes}개 종목 ({len(active_idx)}건 이벤트)", flush=True)
+
+    ohlcv_map = {}
+    done = 0
+
+    def _job(code: str, min_dt: str):
+        return code, fetch_ohlcv_fn(code, min_dt, end_date)
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        futures = [
+            executor.submit(_job, code, min(str(ledger.at[i, "event_date"]) for i in indices))
+            for code, indices in by_code.items()
+        ]
+        for fut in as_completed(futures):
+            code, df = fut.result()
+            if df is not None and not df.empty:
+                ohlcv_map[code] = df
+            done += 1
+            if done % 50 == 0 or done == total_codes:
+                print(f"[PROGRESS] OHLCV {done}/{total_codes} 종목 완료 (성공 {len(ohlcv_map)})", flush=True)
+
     for code, indices in by_code.items():
-        min_date = min(str(ledger.at[i, "event_date"]) for i in indices)
-        ohlcv = fetch_ohlcv_fn(code, min_date, end_date)
-        if ohlcv.empty:
+        ohlcv = ohlcv_map.get(code)
+        if ohlcv is None or ohlcv.empty:
             continue
 
         for idx in indices:
             ev_dt = str(ledger.at[idx, "event_date"])
             win = int(ledger.at[idx, "window_days"])
-            sub = ohlcv[ohlcv["date"] >= ev_dt].copy()
+            sub = ohlcv[ohlcv["date"] >= ev_dt]
             if sub.empty:
                 continue
 
@@ -141,8 +162,7 @@ def update_mfe_mae(ledger: pd.DataFrame, fetch_ohlcv_fn, end_date: str) -> pd.Da
             t0_open = float(sub.iloc[0]["Open"])
             daily_gain = ((t0_close - t0_open) / t0_open * 100.0) if t0_open > 0 else 0.0
 
-            # 보유기간(거래일) 슬라이스
-            hold_sub = sub.iloc[:win + 1]
+            hold_sub = sub.iloc[: win + 1]
             elapsed = max(0, len(hold_sub) - 1)
 
             if len(hold_sub) > 1:
