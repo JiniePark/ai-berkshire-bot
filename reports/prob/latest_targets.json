@@ -1,11 +1,10 @@
 {
   "generated_at": "2026-12-23",
-  "mode": "weekly",
+  "mode": "details",
   "cutoff_date": "2026-12-09",
   "total_events": 16222,
   "closed_samples": 12338,
   "active_samples": 3884,
-  "parsed_details": 0,
   "upside_targets": [],
   "downside_alerts": [
     {
@@ -30,12 +29,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222900979",
-      "report_nm": "주권매매거래정지              (상장폐지 사유발생)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900979",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -59,12 +53,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222900764",
-      "report_nm": "기타시장안내              (주가 미달에 따른 상장폐지 우려 관련 안내)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900764",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -88,12 +77,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222800695",
-      "report_nm": "투자유의안내              (관리종목지정 우려 예고)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222800695",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -117,12 +101,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222900541",
-      "report_nm": "기타시장안내              (개선기간 종료에 따른 상장폐지 여부 결정 안내)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900541",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -146,12 +125,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222900840",
-      "report_nm": "기타시장안내              (관리종목 지정사유 추가 우려)(시가총액200억원 미달))",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900840",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -175,12 +149,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222900855",
-      "report_nm": "기타시장안내              (주가 미달에 따른 상장폐지 우려 관련 안내)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900855",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -204,12 +173,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222900981",
-      "report_nm": "기타시장안내(관리종목지정우려종목)              (거래량 미달)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900981",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -233,12 +197,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222900982",
-      "report_nm": "기타시장안내(관리종목지정우려종목)              (거래량 미달)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900982",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -262,12 +221,7 @@
       "down_probs": {
         "-20%": 0.7851,
         "-30%": 0.6828
-      },
-      "rcept_no": "20261222900983",
-      "report_nm": "기타시장안내(관리종목지정우려종목)              (거래량 미달)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900983",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -291,12 +245,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261221000395",
-      "report_nm": "주요사항보고서(유상증자결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261221000395",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -320,12 +269,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261221000398",
-      "report_nm": "주요사항보고서(유상증자결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261221000398",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -349,12 +293,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222000001",
-      "report_nm": "주요사항보고서(유상증자결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000001",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -378,12 +317,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222000463",
-      "report_nm": "주요사항보고서(유상증자결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000463",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -407,12 +341,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222000495",
-      "report_nm": "주요사항보고서(유상증자결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000495",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -436,12 +365,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222000616",
-      "report_nm": "주요사항보고서(전환사채권발행결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000616",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -465,12 +389,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222800756",
-      "report_nm": "유상증자결정(종속회사의주요경영사항)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222800756",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -494,12 +413,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222900740",
-      "report_nm": "전환주식의전환청구권행사",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222900740",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -523,12 +437,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222000621",
-      "report_nm": "주요사항보고서(유상증자결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000621",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -552,12 +461,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222000653",
-      "report_nm": "주요사항보고서(전환사채권발행결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000653",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     },
     {
       "event_date": "2026-12-22",
@@ -581,12 +485,7 @@
       "down_probs": {
         "-20%": 0.7602,
         "-30%": 0.5603
-      },
-      "rcept_no": "20261222000656",
-      "report_nm": "주요사항보고서(전환사채권발행결정)",
-      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000656",
-      "detail_grade": "PENDING",
-      "detail_summary": "-"
+      }
     }
   ]
 }
