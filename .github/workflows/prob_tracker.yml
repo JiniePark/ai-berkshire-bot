@@ -1,0 +1,68 @@
+name: Prob Tracker (2026-2027)
+
+on:
+  schedule:
+    # 일간(평일 장후): KST 20:30 (UTC 11:30)
+    - cron: '30 11 * * 1-5'
+    # 주간(토요일 확률표 재계산): KST 09:00 (UTC 00:00)
+    - cron: '0 0 * * 6'
+    # 월간(매월 1일 성적표): KST 09:30 (UTC 00:30)
+    - cron: '30 0 1 * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '실행 모드 선택'
+        required: true
+        default: 'daily'
+        type: choice
+        options:
+          - backfill
+          - daily
+          - weekly
+          - monthly
+      dry_run:
+        description: '원장 저장/메일 없이 콘솔 검증만 실행'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ai-berkshire-prob-tracker
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  track-and-target:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Probability Engine
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          RUN_MODE: ${{ github.event.inputs.mode || 'auto' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: python -m prob_engine.runner
+
+      - name: Commit ledger and target reports
+        if: github.event.inputs.dry_run != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/prob_ledger/ reports/prob/
+          git diff --staged --quiet || (git commit -m "chore(prob): update ledger & targets [skip ci]" && git push)
