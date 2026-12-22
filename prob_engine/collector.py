@@ -3,7 +3,9 @@ import os
 import json
 import time
 import zipfile
+import threading
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
 import pandas as pd
@@ -33,10 +35,12 @@ def _load_corp_stock_map(api_key: str) -> dict:
             with open(CORP_CACHE_PATH, "r", encoding="utf-8") as f:
                 cached = json.load(f)
             if isinstance(cached, dict) and cached:
+                print(f"[INFO] corp_code 캐시 로드 완료: {len(cached)}개 상장사", flush=True)
                 return cached
         except Exception:
             pass
 
+    print("[INFO] OpenDART corpCode.xml 다운로드 중...", flush=True)
     resp = requests.get(DART_CORP_CODE_URL, params={"crtfc_key": api_key}, timeout=60)
     resp.raise_for_status()
 
@@ -53,67 +57,124 @@ def _load_corp_stock_map(api_key: str) -> dict:
     os.makedirs(os.path.dirname(CORP_CACHE_PATH), exist_ok=True)
     with open(CORP_CACHE_PATH, "w", encoding="utf-8") as f:
         json.dump(mapping, f, ensure_ascii=False)
+    print(f"[INFO] corp_code 캐시 생성 완료: {len(mapping)}개 상장사", flush=True)
     return mapping
 
 
-def fetch_disclosures(api_key: str, start_date: str, end_date: str) -> pd.DataFrame:
-    """OpenDART list.json 페이지네이션으로 지정 기간 상장사 공시를 수집합니다."""
-    corp_map = _load_corp_stock_map(api_key)
+def _build_date_chunks(start_date: str, end_date: str, days_per_chunk: int = 14) -> list:
     cur = datetime.strptime(start_date, "%Y-%m-%d")
     end = datetime.strptime(end_date, "%Y-%m-%d")
-    rows = []
-
+    chunks = []
     while cur <= end:
-        # OpenDART list.json 조회 안정성을 위해 일 단위 또는 단기 구간 호출
-        dt_str = cur.strftime("%Y%m%d")
-        page_no = 1
-        total_page = 1
+        win_end = min(cur + timedelta(days=days_per_chunk - 1), end)
+        chunks.append((cur.strftime("%Y%m%d"), win_end.strftime("%Y%m%d")))
+        cur = win_end + timedelta(days=1)
+    return chunks
 
-        while page_no <= total_page:
-            params = {
-                "crtfc_key": api_key,
-                "bgn_de": dt_str,
-                "end_de": dt_str,
-                "page_no": page_no,
-                "page_count": 100,
-            }
-            try:
-                resp = requests.get(DART_LIST_URL, params=params, timeout=20)
-                resp.raise_for_status()
-                payload = resp.json()
-            except Exception as e:
-                print(f"[WARN] 공시 목록 조회 실패 ({dt_str}, p.{page_no}): {e}")
-                break
 
-            status = str(payload.get("status", ""))
-            if status == "013":  # 조회된 데이터 없음
-                break
-            if status != "000":
-                print(f"[WARN] OpenDART 응답 상태 ({dt_str}): {status} - {payload.get('message')}")
-                break
+def _fetch_chunk(
+    api_key: str,
+    bgn_de: str,
+    end_de: str,
+    pblntf_ty: str,
+    corp_map: dict,
+    rate_limited: threading.Event,
+) -> tuple:
+    if rate_limited.is_set():
+        return (bgn_de, end_de, pblntf_ty, [], 0)
 
-            total_page = int(payload.get("total_page", 1) or 1)
-            items = payload.get("list") or []
-            for it in items:
-                corp_code = str(it.get("corp_code", "")).strip()
-                stock_code = str(it.get("stock_code", "")).strip() or corp_map.get(corp_code, "")
-                if len(stock_code) == 6:
-                    rows.append({
-                        "rcept_no": str(it.get("rcept_no", "")).strip(),
-                        "rcept_dt": str(it.get("rcept_dt", "")).strip(),
-                        "corp_name": str(it.get("corp_name", "")).strip(),
-                        "stock_code": stock_code,
-                        "report_nm": str(it.get("report_nm", "")).strip(),
-                    })
-            page_no += 1
-            time.sleep(0.15)
+    session = requests.Session()
+    rows = []
+    page_no = 1
+    total_page = 1
+    calls = 0
 
-        cur += timedelta(days=1)
+    while page_no <= total_page:
+        if rate_limited.is_set():
+            break
+        params = {
+            "crtfc_key": api_key,
+            "bgn_de": bgn_de,
+            "end_de": end_de,
+            "pblntf_ty": pblntf_ty,
+            "page_no": page_no,
+            "page_count": 100,
+        }
+        try:
+            resp = session.get(DART_LIST_URL, params=params, timeout=15)
+            resp.raise_for_status()
+            payload = resp.json()
+            calls += 1
+        except Exception as e:
+            print(f"[WARN] 조회 실패 ({pblntf_ty} {bgn_de}~{end_de} p.{page_no}): {e}", flush=True)
+            break
+
+        status = str(payload.get("status", ""))
+        if status == "013":
+            break
+        if status == "020":
+            print(f"[ERROR] OpenDART 일일 호출 한도 초과(020): {payload.get('message')}", flush=True)
+            rate_limited.set()
+            break
+        if status != "000":
+            print(f"[WARN] OpenDART 상태 ({pblntf_ty} {bgn_de}~{end_de}): {status} - {payload.get('message')}", flush=True)
+            break
+
+        total_page = int(payload.get("total_page", 1) or 1)
+        for it in payload.get("list") or []:
+            corp_code = str(it.get("corp_code", "")).strip()
+            stock_code = str(it.get("stock_code", "")).strip() or corp_map.get(corp_code, "")
+            if len(stock_code) == 6:
+                rows.append({
+                    "rcept_no": str(it.get("rcept_no", "")).strip(),
+                    "rcept_dt": str(it.get("rcept_dt", "")).strip(),
+                    "corp_name": str(it.get("corp_name", "")).strip(),
+                    "stock_code": stock_code,
+                    "report_nm": str(it.get("report_nm", "")).strip(),
+                })
+        page_no += 1
+        time.sleep(0.05)
+
+    return (bgn_de, end_de, pblntf_ty, rows, calls)
+
+
+def fetch_disclosures(api_key: str, start_date: str, end_date: str, cfg: dict | None = None) -> pd.DataFrame:
+    """OpenDART list.json을 유형 필터(B/D/I) + 14일 청크 + 병렬 호출로 고속 수집합니다."""
+    corp_map = _load_corp_stock_map(api_key)
+    pblntf_types = (cfg or {}).get("dart_pblntf_types", ["B", "D", "I"])
+    chunks = _build_date_chunks(start_date, end_date, days_per_chunk=14)
+    tasks = [(bgn, end, pt) for bgn, end in chunks for pt in pblntf_types]
+
+    print(
+        f"[INFO] 공시 수집 시작 | 구간={start_date}~{end_date} | 유형={pblntf_types} | 총 {len(tasks)}개 작업",
+        flush=True,
+    )
+
+    rate_limited = threading.Event()
+    all_rows = []
+    total_calls = 0
+    done = 0
+
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [
+            executor.submit(_fetch_chunk, api_key, bgn, end, pt, corp_map, rate_limited)
+            for bgn, end, pt in tasks
+        ]
+        for fut in as_completed(futures):
+            bgn, end, pt, rows, calls = fut.result()
+            all_rows.extend(rows)
+            total_calls += calls
+            done += 1
+            if done % 5 == 0 or done == len(tasks):
+                print(
+                    f"[PROGRESS] 공시 {done}/{len(tasks)} 완료 | 최근={pt} {bgn}~{end} | 누적={len(all_rows)}건 | API호출={total_calls}회",
+                    flush=True,
+                )
 
     cols = ["rcept_no", "rcept_dt", "corp_name", "stock_code", "report_nm"]
-    if not rows:
+    if not all_rows:
         return pd.DataFrame(columns=cols)
-    df = pd.DataFrame(rows).drop_duplicates(subset=["rcept_no"]).sort_values("rcept_dt")
+    df = pd.DataFrame(all_rows).drop_duplicates(subset=["rcept_no"]).sort_values("rcept_dt")
     return df.reset_index(drop=True)
 
 
@@ -127,7 +188,7 @@ def _fetch_naver_daily(code: str, start_date: str, end_date: str, is_index: bool
         f"?symbol={symbol}&timeframe=day&startTime={s_dt}&endTime={e_dt}&requestType=0"
     )
     try:
-        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
         resp.raise_for_status()
         root = ET.fromstring(resp.text)
         rows = []
@@ -150,8 +211,7 @@ def _fetch_naver_daily(code: str, start_date: str, end_date: str, is_index: bool
             return pd.DataFrame()
         df = pd.DataFrame(rows).sort_values("date").drop_duplicates("date")
         return df[(df["date"] >= start_date) & (df["date"] <= end_date)].reset_index(drop=True)
-    except Exception as e:
-        print(f"[WARN] 네이버 일봉 조회 실패 ({symbol}): {e}")
+    except Exception:
         return pd.DataFrame()
 
 
@@ -166,6 +226,7 @@ def fetch_market_regime(start_date: str, end_date: str, cfg: dict) -> pd.DataFra
     fetch_start = (datetime.strptime(start_date, "%Y-%m-%d") - timedelta(days=150)).strftime("%Y-%m-%d")
     df = _fetch_naver_daily("KOSPI", fetch_start, end_date, is_index=True)
     if df.empty:
+        print("[WARN] KOSPI 지수 조회 실패, NEUTRAL 기본값 사용", flush=True)
         return pd.DataFrame(columns=["date", "regime"])
 
     df["ma_short"] = df["Close"].rolling(short_ma).mean()
@@ -183,6 +244,7 @@ def fetch_market_regime(start_date: str, end_date: str, cfg: dict) -> pd.DataFra
 
     df["regime"] = df["gap_pct"].apply(_classify)
     out = df[df["date"] >= start_date][["date", "regime"]].dropna()
+    print(f"[INFO] 시황 국면 산출 완료: {len(out)}거래일", flush=True)
     return out.reset_index(drop=True)
 
 
