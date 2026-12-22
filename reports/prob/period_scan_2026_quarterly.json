@@ -1,0 +1,50 @@
+{
+  "year": 2026,
+  "granularity": "quarterly",
+  "windows": [
+    {
+      "label": "2026-Q1",
+      "range": "2026-01-01~2026-03-31",
+      "total": 4571,
+      "closed": 4571,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 1.59
+    },
+    {
+      "label": "2026-Q2",
+      "range": "2026-04-01~2026-06-30",
+      "total": 3987,
+      "closed": 3987,
+      "active": 0,
+      "upside": 0,
+      "downside": 0,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 0.87
+    },
+    {
+      "label": "2026-Q3",
+      "range": "2026-07-01~2026-09-30",
+      "total": 3998,
+      "closed": 3780,
+      "active": 218,
+      "upside": 1,
+      "downside": 20,
+      "best_signal": "BUYBACK_BURN",
+      "best_rr": 1.31
+    },
+    {
+      "label": "2026-Q4",
+      "range": "2026-10-01~2026-12-31",
+      "total": 3666,
+      "closed": 0,
+      "active": 3666,
+      "upside": 0,
+      "downside": 20,
+      "best_signal": "NONE",
+      "best_rr": 0.0
+    }
+  ]
+}
