@@ -5,6 +5,7 @@
   "thresholds_pct": [20, 30, 40, 50],
   "bayesian_smoothing_m": 10,
   "min_sample_alert": 15,
+  "high_confidence_n": 30,
   "chase_filter_max_daily_gain_pct": 4.0,
   "dart_pblntf_types": ["B", "D", "I"],
   "allowed_corp_cls": ["Y", "K"],
@@ -17,9 +18,39 @@
     "bear_gap_pct": -1.5
   },
   "targeting_rules": {
-    "upside_min_p20": 0.45,
-    "upside_min_rr_ratio": 1.5,
-    "downside_alert_min_p20": 0.45
+    "upside_min_p20": 0.42,
+    "upside_min_rr_ratio": 1.35,
+    "downside_alert_min_p20": 0.45,
+    "max_active_age_days": 20,
+    "max_output_per_side": 20,
+    "financial_fetch_limit": 25,
+    "financial_cache_days": 7
+  },
+  "financial_filters": {
+    "strong_opm_pct": 5.0,
+    "strong_max_debt_pct": 100.0,
+    "caution_max_debt_pct": 200.0
+  },
+  "adjustment_weights": {
+    "strong_fin_up": 0.05,
+    "strong_fin_dn": -0.03,
+    "weak_fin_up": -0.07,
+    "weak_fin_dn": 0.08,
+    "capital_impair_up": -0.12,
+    "capital_impair_dn": 0.12,
+    "growth_up": 0.03,
+    "decline_up": -0.03,
+    "decline_dn": 0.03,
+    "pullback_up": 0.02,
+    "overheat_20d_up": -0.05,
+    "overheat_20d_dn": 0.05,
+    "chase_up": -0.04,
+    "chase_dn": 0.04,
+    "vol_surge_up": 0.02,
+    "risk_hist_up": -0.05,
+    "risk_hist_dn": 0.06,
+    "max_pos_offset": 0.15,
+    "max_neg_offset": -0.18
   },
   "signal_keywords": {
     "GOVERNANCE_RISK": {
