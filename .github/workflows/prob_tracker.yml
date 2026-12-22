@@ -25,6 +25,16 @@ on:
         required: false
         default: false
         type: boolean
+      retrack_closed:
+        description: '기존 CLOSED 원장에 선도달(First-Touch)·만료수익률 보충 계산'
+        required: false
+        default: false
+        type: boolean
+      reset_ledger:
+        description: '주의: 기존 원장을 비우고 처음부터 재적재 (분기별 backfill 시에만 true)'
+        required: false
+        default: false
+        type: boolean
       start_date:
         description: '수집 시작일 (선택, 예: 2026-01-01 / 비우면 모드 기본값)'
         required: false
@@ -71,6 +81,8 @@ jobs:
           TO_EMAIL: ${{ secrets.TO_EMAIL }}
           RUN_MODE: ${{ github.event.inputs.mode || 'auto' }}
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+          RETRACK_CLOSED: ${{ github.event.inputs.retrack_closed || 'false' }}
+          RESET_LEDGER: ${{ github.event.inputs.reset_ledger || 'false' }}
           START_DATE: ${{ github.event.inputs.start_date || '' }}
           END_DATE: ${{ github.event.inputs.end_date || '' }}
         run: python -u -m prob_engine.runner
