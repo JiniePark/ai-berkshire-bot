@@ -6,6 +6,10 @@
   "bayesian_smoothing_m": 10,
   "min_sample_alert": 15,
   "chase_filter_max_daily_gain_pct": 4.0,
+  "dart_pblntf_types": ["B", "D", "I"],
+  "allowed_corp_cls": ["Y", "K"],
+  "skip_corrections": true,
+  "dedup_same_day_signal": true,
   "market_regime": {
     "short_ma": 20,
     "long_ma": 60,
@@ -18,12 +22,33 @@
     "downside_alert_min_p20": 0.45
   },
   "signal_keywords": {
-    "BUYBACK_BURN": ["자기주식", "소각", "취득"],
-    "ORDER_WIN": ["단일판매", "공급계약"],
-    "CAPEX": ["신규시설투자"],
-    "DIVIDEND": ["현금ㆍ현물배당", "현금배당"],
-    "ACTIVIST_5PCT": ["대량보유", "경영참여"],
-    "DILUTION_RISK": ["유상증자", "전환사채", "신주인수권부사채"],
-    "GOVERNANCE_RISK": ["불성실공시", "영업정지", "관리종목"]
+    "GOVERNANCE_RISK": {
+      "include": ["불성실공시법인", "영업정지", "관리종목지정", "상장폐지", "회생절차개시", "감자결정"],
+      "exclude": ["해제", "예고취소"]
+    },
+    "DILUTION_RISK": {
+      "include": ["유상증자결정", "전환사채권발행결정", "신주인수권부사채권발행결정", "전환청구권행사"],
+      "exclude": ["철회"]
+    },
+    "BUYBACK_BURN": {
+      "include": ["주식소각결정", "자기주식취득결정", "자기주식취득신탁계약체결"],
+      "exclude": ["처분", "해지", "결과보고서"]
+    },
+    "ORDER_WIN": {
+      "include": ["단일판매ㆍ공급계약체결", "단일판매·공급계약체결"],
+      "exclude": ["해지", "철회"]
+    },
+    "CAPEX": {
+      "include": ["신규시설투자"],
+      "exclude": ["철회"]
+    },
+    "DIVIDEND": {
+      "include": ["현금ㆍ현물배당결정", "현금·현물배당결정", "현금배당결정"],
+      "exclude": ["주주명부폐쇄", "철회"]
+    },
+    "ACTIVIST_5PCT": {
+      "include": ["주식등의대량보유상황보고서(일반)", "공개매수"],
+      "exclude": ["단순투자"]
+    }
   }
 }
