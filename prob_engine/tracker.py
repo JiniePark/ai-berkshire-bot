@@ -1,6 +1,7 @@
 import os
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta
 
 import pandas as pd
 import numpy as np
@@ -36,10 +37,16 @@ def save_ledger_and_state(ledger: pd.DataFrame, state: dict):
 
 
 def classify_signal(report_nm: str, keyword_map: dict) -> str:
-    nm = str(report_nm)
-    for sig, kws in keyword_map.items():
-        if any(k in nm for k in kws):
-            return sig
+    nm = str(report_nm).replace(" ", "")
+    for sig, rule in keyword_map.items():
+        if isinstance(rule, dict):
+            inc = [k.replace(" ", "") for k in rule.get("include", [])]
+            exc = [k.replace(" ", "") for k in rule.get("exclude", [])]
+            if any(k in nm for k in inc) and not any(k in nm for k in exc):
+                return sig
+        else:
+            if any(str(k).replace(" ", "") in nm for k in rule):
+                return sig
     return ""
 
 
@@ -54,24 +61,44 @@ def append_new_events(
         return ledger
 
     existing_ids = set(ledger["rcept_no"].astype(str).tolist()) if not ledger.empty else set()
+    skip_corr = bool(cfg.get("skip_corrections", True))
+    dedup_day = bool(cfg.get("dedup_same_day_signal", True))
+    existing_keys = set()
+    if dedup_day and not ledger.empty:
+        for _, r in ledger[["event_date", "stock_code", "signal_type"]].iterrows():
+            existing_keys.add((str(r["event_date"]), str(r["stock_code"]).zfill(6), str(r["signal_type"])))
+
     regime_map = dict(zip(regime_df["date"], regime_df["regime"])) if not regime_df.empty else {}
     primary_win = cfg["primary_window_days"]
     kw_map = cfg["signal_keywords"]
 
     new_rows = []
+    skipped_corr = 0
+    skipped_dup = 0
+
     for _, row in disc_df.iterrows():
         rno = str(row["rcept_no"]).strip()
         if rno in existing_ids:
             continue
 
-        sig = classify_signal(row["report_nm"], kw_map)
+        report_nm = str(row["report_nm"]).strip()
+        is_corr = 1 if any(tag in report_nm for tag in ("기재정정", "첨부정정", "첨부추가")) else 0
+        if skip_corr and is_corr:
+            skipped_corr += 1
+            continue
+
+        sig = classify_signal(report_nm, kw_map)
         if not sig:
             continue
 
         code = str(row["stock_code"]).zfill(6)
         raw_dt = str(row["rcept_dt"]).strip()
         ev_date = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
-        is_corr = 1 if "기재정정" in str(row["report_nm"]) else 0
+
+        day_key = (ev_date, code, sig)
+        if dedup_day and day_key in existing_keys:
+            skipped_dup += 1
+            continue
 
         st = state.get(code, {"counts": {}, "risk_hits": 0})
         prev_cnt = st["counts"].get(sig, 0)
@@ -87,7 +114,7 @@ def append_new_events(
             "corp_name": str(row["corp_name"]).strip(),
             "signal_type": sig,
             "is_correction": is_corr,
-            "report_nm": str(row["report_nm"]).strip(),
+            "report_nm": report_nm,
             "regime": regime_map.get(ev_date, "NEUTRAL"),
             "hist_count_1y": prev_cnt,
             "risk_flag_1y": 1 if st.get("risk_hits", 0) > 0 else 0,
@@ -100,15 +127,19 @@ def append_new_events(
             "status": "ACTIVE",
         })
         existing_ids.add(rno)
+        existing_keys.add(day_key)
 
     if new_rows:
         ledger = pd.concat([ledger, pd.DataFrame(new_rows)], ignore_index=True)
-    print(f"[INFO] 신규 시그널 추가: {len(new_rows)}건 (누적 {len(ledger)}건)", flush=True)
+    print(
+        f"[INFO] 신규 시그널 추가: {len(new_rows)}건 (정정제외 {skipped_corr} / 동일일중복제외 {skipped_dup} / 누적 {len(ledger)}건)",
+        flush=True,
+    )
     return ledger
 
 
 def update_mfe_mae(ledger: pd.DataFrame, fetch_ohlcv_fn, end_date: str) -> pd.DataFrame:
-    """ACTIVE 상태 종목들의 일봉을 병렬 수집한 뒤 MFE/MAE를 갱신하고 만료 시 CLOSED 처리합니다."""
+    """ACTIVE 상태 종목들의 일봉을 병렬 수집한 뒤 전일 대비 등락률·MFE/MAE를 갱신합니다."""
     if ledger.empty:
         return ledger
 
@@ -128,7 +159,9 @@ def update_mfe_mae(ledger: pd.DataFrame, fetch_ohlcv_fn, end_date: str) -> pd.Da
     done = 0
 
     def _job(code: str, min_dt: str):
-        return code, fetch_ohlcv_fn(code, min_dt, end_date)
+        # 전일 종가 대비 등락률 계산을 위해 10일 앞당겨 조회
+        lookback_dt = (datetime.strptime(min_dt, "%Y-%m-%d") - timedelta(days=10)).strftime("%Y-%m-%d")
+        return code, fetch_ohlcv_fn(code, lookback_dt, end_date)
 
     with ThreadPoolExecutor(max_workers=8) as executor:
         futures = [
@@ -159,8 +192,13 @@ def update_mfe_mae(ledger: pd.DataFrame, fetch_ohlcv_fn, end_date: str) -> pd.Da
             if t0_close <= 0:
                 continue
 
-            t0_open = float(sub.iloc[0]["Open"])
-            daily_gain = ((t0_close - t0_open) / t0_open * 100.0) if t0_open > 0 else 0.0
+            prev_sub = ohlcv[ohlcv["date"] < ev_dt]
+            if not prev_sub.empty and float(prev_sub.iloc[-1]["Close"]) > 0:
+                prev_close = float(prev_sub.iloc[-1]["Close"])
+                daily_gain = ((t0_close - prev_close) / prev_close) * 100.0
+            else:
+                t0_open = float(sub.iloc[0]["Open"])
+                daily_gain = ((t0_close - t0_open) / t0_open * 100.0) if t0_open > 0 else 0.0
 
             hold_sub = sub.iloc[: win + 1]
             elapsed = max(0, len(hold_sub) - 1)
