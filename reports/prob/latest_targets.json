@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-03-31",
+  "generated_at": "2026-06-30",
   "mode": "backfill",
-  "cutoff_date": "2026-03-17",
-  "total_events": 16104,
+  "cutoff_date": "2026-06-16",
+  "total_events": 16222,
   "closed_samples": 12220,
-  "active_samples": 3884,
+  "active_samples": 4002,
   "upside_targets": [
     {
       "event_date": "2026-10-20",
