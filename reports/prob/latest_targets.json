@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-23",
-  "mode": "details",
-  "cutoff_date": "2026-12-09",
+  "generated_at": "2026-12-22",
+  "mode": "monthly",
+  "cutoff_date": "2026-12-08",
   "total_events": 16222,
   "closed_samples": 12338,
   "active_samples": 3884,
