@@ -2,9 +2,26 @@ import os
 import json
 from datetime import datetime, timedelta
 
-from prob_engine.collector import load_config, init_dart, fetch_disclosures, fetch_market_regime, fetch_ohlcv
-from prob_engine.tracker import load_ledger, load_history_state, save_ledger_and_state, append_new_events, update_mfe_mae
-from prob_engine.scorer import build_probability_matrix, save_matrix, load_matrix, score_active_targets
+from prob_engine.collector import (
+    load_config,
+    get_dart_api_key,
+    fetch_disclosures,
+    fetch_market_regime,
+    fetch_ohlcv,
+)
+from prob_engine.tracker import (
+    load_ledger,
+    load_history_state,
+    save_ledger_and_state,
+    append_new_events,
+    update_mfe_mae,
+)
+from prob_engine.scorer import (
+    build_probability_matrix,
+    save_matrix,
+    load_matrix,
+    score_active_targets,
+)
 
 REPORT_JSON = "reports/prob/latest_targets.json"
 REPORT_HTML = "reports/prob/latest_targets.html"
@@ -68,10 +85,14 @@ def main():
     state = load_history_state()
 
     if mode in ("backfill", "daily"):
-        dart = init_dart()
-        start_dt = cfg["backfill_start_date"] if mode == "backfill" else (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+        api_key = get_dart_api_key()
+        start_dt = (
+            cfg["backfill_start_date"]
+            if mode == "backfill"
+            else (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+        )
         print(f"[INFO] 공시·시황 수집 구간: {start_dt} ~ {today}")
-        disc_df = fetch_disclosures(dart, start_dt, today)
+        disc_df = fetch_disclosures(api_key, start_dt, today)
         regime_df = fetch_market_regime(start_dt, today, cfg)
         ledger = append_new_events(ledger, state, disc_df, regime_df, cfg)
         ledger = update_mfe_mae(ledger, fetch_ohlcv, today)
@@ -93,7 +114,11 @@ def main():
         "downside_alerts": targets["downside_alerts"],
     }
 
-    print(f"[SUMMARY] 전체={report['total_events']} | CLOSED={report['closed_samples']} | ACTIVE={report['active_samples']} | 상승타겟={len(report['upside_targets'])} | 하락경보={len(report['downside_alerts'])}")
+    print(
+        f"[SUMMARY] 전체={report['total_events']} | CLOSED={report['closed_samples']} | "
+        f"ACTIVE={report['active_samples']} | 상승타겟={len(report['upside_targets'])} | "
+        f"하락경보={len(report['downside_alerts'])}"
+    )
 
     if dry_run:
         print("[DRY-RUN] 파일 저장 및 커밋을 생략합니다.")
